@@ -122,16 +122,21 @@ export const api = {
 		const params = new URLSearchParams({ path, limit: String(limit) });
 		return request<{ entries: { path: string; name: string; isDir: boolean }[] }>(`/fs/browse?${params.toString()}`);
 	},
-	createDir(path: string): Promise<{ ok: true }> {
-		return request("/fs/mkdir", {
+	createDir(path: string): Promise<{ path: string }> {
+		return request<{ path: string }>("/fs/mkdir", {
 			method: "POST",
 			body: JSON.stringify({ path }),
 		});
 	},
-	validatePath(path: string): Promise<{ ok: true }> {
+	async validatePath(path: string): Promise<{ ok: true } | { ok: false; error: string }> {
 		// Reuse browseDir — if it succeeds (even with 0 entries), the dir exists.
-		// If it fails with "cannot read directory", the path doesn't exist.
-		return this.browseDir(path, 1).then(() => ({ ok: true }));
+		// If it fails, convert the rejection into { ok: false; error }.
+		try {
+			await this.browseDir(path, 1);
+			return { ok: true };
+		} catch (e) {
+			return { ok: false, error: e instanceof Error ? e.message : String(e) };
+		}
 	},
 	archiveSession(id: string): Promise<{ archivedTo: string | null; error?: string }> {
 		return request(`/sessions/${encodeURIComponent(id)}/archive`, {
