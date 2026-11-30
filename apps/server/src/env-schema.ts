@@ -241,6 +241,16 @@ export const ENV_SCHEMA: EnvSchemaEntry[] = [
 export const ENV_SCHEMA_BY_KEY = new Map(ENV_SCHEMA.map((entry) => [entry.key, entry]));
 
 export function validateEnvValue(entry: EnvSchemaEntry, value: string): string | undefined {
+	// Workspace roots are stored comma-separated: a comma in the default cwd is a
+	// defect, and an empty segment in OMP_DECK_WORKSPACES is a malformed list.
+	if (entry.key === "OMP_DECK_DEFAULT_CWD" && value.includes(",")) {
+		return "Path cannot contain a comma";
+	}
+	if (entry.key === "OMP_DECK_WORKSPACES" && value.trim()) {
+		for (const segment of value.split(",")) {
+			if (!segment.trim()) return "Path must not be empty";
+		}
+	}
 	if (entry.valueType === "int") {
 		const n = Number.parseInt(value, 10);
 		if (!Number.isFinite(n) || String(n) !== value.trim()) return "Expected an integer";
