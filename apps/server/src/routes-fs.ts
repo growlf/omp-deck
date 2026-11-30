@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import * as path from "node:path";
 
 import type { FilePathMatch, ListFilePathsResponse } from "@omp-deck/protocol";
@@ -73,47 +73,49 @@ export function buildFsRouter(): Hono {
 });
 
 /**
- * `POST /api/fs/mkdir` — creates a directory (including parents).
+ * `POST /api/fs/mkdir` — creates a single directory (no parent creation).
  * Used by the workspace picker browse widget to create new folders.
+ *
+ * Checks, in order: absolute path (400) → no `..` segments (400) → realpath
+ * of the parent exists (404) and passes isCwdAllowed (403) → target absent
+ * (409) → single-level mkdir (500 on failure) → 200 with `{ path }`.
+ * Resolving the parent (not the target) defeats symlink escapes.
  */
 app.post("/fs/mkdir", async (c) => {
-		if (!isLoopbackRequest(c.req.raw)) return c.json({ error: "mkdir requires loopback" }, 403);
-	let body: { path: string };
+	if (!isLoopbackRequest(c.req.raw)) return c.json({ error: "mkdir requires loopback" }, 403);
+	let body: { path?: unknown };
 	try {
-		body = (await c.req.json()) as { path: string };
+		body = (await c.req.json()) as { path?: unknown };
 	} catch {
 		return c.json({ error: "invalid json body" }, 400);
 	}
-	const targetPath = body.path?.trim();
+	const targetPath = typeof body.path === "string" ? body.path.trim() : "";
 	if (!targetPath || !path.isAbsolute(targetPath)) {
 		return c.json({ error: "path must be an absolute path" }, 400);
 	}
-
-	// Create parent dirs if they don't exist, but only if under home.
-	const resolved = path.resolve(targetPath);
-	const parent = path.dirname(resolved);
-	const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
-	if (!home) return c.json({ error: "home directory not found" }, 500);
-
-	try {
-		const homeResolved = path.resolve(home);
-		const rel = path.relative(homeResolved, parent);
-		if (rel.startsWith("..") || path.isAbsolute(rel)) {
-			return c.json({ error: "parent path is not under home directory" }, 403);
-		}
-		// Only create if parent doesn't already exist (atomic check).
-		if (!existsSync(parent)) {
-			mkdirSync(parent, { recursive: true });
-		}
-		// Create the target directory itself.
-		if (!existsSync(resolved)) {
-			mkdirSync(resolved);
-		}
-	} catch (err) {
-		return c.json({ error: `mkdir failed: ${String(err)}` }, 400);
+	if (targetPath.split(/[\\/]+/).includes("..")) {
+		return c.json({ error: "path must not contain .. segments" }, 400);
 	}
-
-	return c.json({ ok: true });
+	const target = path.resolve(targetPath);
+	const parent = path.dirname(target);
+	let realParent: string;
+	try {
+		realParent = realpathSync(parent);
+	} catch {
+		return c.json({ error: "parent directory does not exist" }, 404);
+	}
+	if (!isCwdAllowed(realParent)) {
+		return c.json({ error: "parent path is not under an allowed root" }, 403);
+	}
+	if (existsSync(target)) {
+		return c.json({ error: "target already exists" }, 409);
+	}
+	try {
+		mkdirSync(target);
+	} catch (err) {
+		return c.json({ error: `mkdir failed: ${String(err)}` }, 500);
+	}
+	return c.json({ path: target });
 });
 
 	app.get("/fs/complete", async (c) => {
