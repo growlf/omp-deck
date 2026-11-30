@@ -74,6 +74,58 @@ async function patchEnv(updates: Record<string, string | null>, action: string):
 	}
 }
 
+/**
+ * Pin the workspace at `path`. Reads the CURRENT env (never writes from stale
+ * client state) and no-ops when the path is already pinned. Returns true when
+ * a patch was applied, false on the no-op path. Throws on invalid paths or
+ * when either key is set in the launching shell (read-only).
+ */
+export async function pinWorkspace(path: string): Promise<boolean> {
+	const p = assertPath(path);
+	const cur = await readCurrentEnv();
+	if (parseWorkspaces(cur.workspacesValue).includes(p)) return false;
+	const next = addWorkspace(cur.workspacesValue, p);
+	await patchEnv({ [WORKSPACES_KEY]: next }, `pin ${p}`);
+	return true;
+}
+
+/**
+ * Unpin the workspace at `path`. No-op (no patch) when the path is not already
+ * in the list. Un-sets (null) when the list becomes empty. See pinWorkspace.
+ */
+export async function unpinWorkspace(path: string): Promise<boolean> {
+	const p = assertPath(path);
+	const cur = await readCurrentEnv();
+	if (!parseWorkspaces(cur.workspacesValue).includes(p)) return false;
+	const next = removeWorkspace(cur.workspacesValue, p);
+	await patchEnv({ [WORKSPACES_KEY]: next || null }, `unpin ${p}`);
+	return true;
+}
+
+/**
+ * Set OMP_DECK_DEFAULT_CWD to `path`. The previous default becomes pinned only
+ * if it was explicitly set before the change (deliberate choice, not the
+ * implicit server cwd), is not already pinned, and is not the path being set
+ * as the new default (X) — pinning the default folder is redundant, not
+ * useful. Always patches, so always returns true.
+ */
+export async function setDefaultWorkspace(path: string): Promise<boolean> {
+	const p = assertPath(path);
+	const cur = await readCurrentEnv();
+	const updates: Record<string, string | null> = { [DEFAULT_CWD_KEY]: p };
+	const prevDefault = normalizePath(cur.defaultCwdValue);
+	if (
+		cur.source.defaultCwd === "env-file" &&
+		prevDefault &&
+		prevDefault !== p &&
+		!parseWorkspaces(cur.workspacesValue).includes(prevDefault)
+	) {
+		updates[WORKSPACES_KEY] = addWorkspace(cur.workspacesValue, prevDefault);
+	}
+	await patchEnv(updates, `set default to ${p}`);
+	return true;
+}
+
 export function useWorkspaces() {
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
@@ -117,48 +169,21 @@ export function useWorkspaces() {
 
 	const pin = useCallback(
 		async (path: string): Promise<void> => {
-			const p = assertPath(path);
-			const cur = await readCurrentEnv();
-			if (parseWorkspaces(cur.workspacesValue).includes(p)) return;
-			const next = addWorkspace(cur.workspacesValue, p);
-			await patchEnv({ [WORKSPACES_KEY]: next }, `pin ${p}`);
-			await refreshAndStore();
+			if (await pinWorkspace(path)) await refreshAndStore();
 		},
 		[refreshAndStore],
 	);
 
 	const unpin = useCallback(
 		async (path: string): Promise<void> => {
-			const p = assertPath(path);
-			const cur = await readCurrentEnv();
-			if (!parseWorkspaces(cur.workspacesValue).includes(p)) return;
-			const next = removeWorkspace(cur.workspacesValue, p);
-			await patchEnv({ [WORKSPACES_KEY]: next || null }, `unpin ${p}`);
-			await refreshAndStore();
+			if (await unpinWorkspace(path)) await refreshAndStore();
 		},
 		[refreshAndStore],
 	);
 
 	const setDefault = useCallback(
 		async (path: string): Promise<void> => {
-			const p = assertPath(path);
-			const cur = await readCurrentEnv();
-			const updates: Record<string, string | null> = { [DEFAULT_CWD_KEY]: p };
-			// Previous default becomes pinned only if it was explicitly set before
-			// the change (deliberate choice, not the implicit server cwd), is not
-			// already pinned, and is not the path being set as the new default (X) —
-			// pinning the default folder is redundant, not useful.
-			const prevDefault = normalizePath(cur.defaultCwdValue);
-			if (
-				cur.source.defaultCwd === "env-file" &&
-				prevDefault &&
-				prevDefault !== p &&
-				!parseWorkspaces(cur.workspacesValue).includes(prevDefault)
-			) {
-				updates[WORKSPACES_KEY] = addWorkspace(cur.workspacesValue, prevDefault);
-			}
-			await patchEnv(updates, `set default to ${p}`);
-			await refreshAndStore();
+			if (await setDefaultWorkspace(path)) await refreshAndStore();
 		},
 		[refreshAndStore],
 	);

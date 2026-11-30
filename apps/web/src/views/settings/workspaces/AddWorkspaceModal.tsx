@@ -161,7 +161,7 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 				setError(serverErrorMessage(e));
 			}
 		} finally {
-			if (validationPathRef.current === snap) setValidating(false);
+			setValidating(false);
 		}
 	}
 
