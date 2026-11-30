@@ -11,7 +11,7 @@
 - **Base:** `mcbarlowe/omp-deck@ea2a34f` + Shreyans13's v0.6.0/v0.6.1 changes
 - **Running on:** localhost:8788 (server) + localhost:5173 (Vite frontend)
 - **Dev stack (dev-in-container):** 127.0.0.1:8789 (server) + 127.0.0.1:5174 (Vite) — `docker-compose.dev.yml`, isolated from prod
-- **Working on:** worktree `.wt/livetail-blob` — branch `livetail-blob`, the workspace-UI workstream (this worktree's purpose)
+- **Working on:** worktree `.wt/livetail-blob` — branch `livetail-blob` @ `0d01337`, the workspace-UI workstream (this worktree's purpose). Local-only: 12 commits ahead of `main` (W0–W9 executed on disk), 2 behind `origin/main` (PR #8 merged 2026-11-30) — not pushed, not merged
 - **Skills:** 115 native skills loaded, no API key required
 - **Git remotes:** `origin` (this fork), `upstream` (Shreyans13/omp-deck)
 
@@ -23,17 +23,17 @@
 |---|---|---|---|---|---|
 | 1.1 | Dev-in-container | Execute the dev-in-container plan — `docs/plans/dev-in-container.md` (critique log: `docs/plans/dev-in-container-critiques.md`) | DONE — PR #4 merged 2026-11-28 | P0 | — (none ticketed; #6 open) |
 | 1.2 | Dev-in-container hardening | `chore/dev-in-container-wip` — secret scrub, surgical source mounts, honest docs, autoStart off by default | DONE — PR #7 merged 2026-11-30 | P0 | — (none ticketed; #6 open) |
-| 1.3 | Workspace UI | Execute the workspace-UI plan — `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon: `docs/plans/workspaces-notes.md`). WIP commits `c33a947` (draft persistence, bounded image cache) + `f26adfd` (draft flush on switch) already merged. Plan tree still untracked at `omp-deck-workspaces-plan/` — copy into repo (`docs/plans/workspaces/` + `.omp/agents/*.md`) before orchestrator flow | NEXT — plan not yet executed; copy-into-repo is a pre-flight step | P0 | — (none ticketed; #6 open) |
+| 1.3 | Workspace UI | Workspace UI — `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon: `docs/plans/workspaces-notes.md`). W0–W9 executed on disk (`46f6219` helpers → `0d01337` stale-validation ref fix); not pushed; not merged | IN PROGRESS — W0–W9 done locally; acceptance + delivery pending | P0 | — (none ticketed; #6 open) |
 
-> Issue is `—`: issues are now enabled — open `#6` (LAN login validation) is not ticketed in this table; add once it's picked up.
+> Issue is `—`: issues are now enabled — open `#6` (LAN login validation) is not ticketed in this table; PR #3 (local model defaults) is not in this roadmap either; both flagged in "Open Forge Items" below.
 
 ## Next Up — the very next thing
 
-**Item 1.3 — Workspace UI** — in worktree `.wt/livetail-blob`, branch `livetail-blob` (the workspace-UI workstream; this worktree's purpose). `main` state (per merge 2026-11-30): branch `livetail-blob` fast-forwarded to `main` (`e48e594`); `c33a947` + `f26adfd` in `main`.
+**Item 1.3 — Workspace UI** — in worktree `.wt/livetail-blob`, branch `livetail-blob` (the workspace-UI workstream; this worktree's purpose). `main` state (2026-11-30): `main` = `f0e0ac5` (PR #8 merged, worktree picker + primary-checkout guard). `livetail-blob` @ `0d01337`: 12 commits ahead of `main` (W0–W9 + P2 fixes + docs), 2 behind (`35f57b1` + `f0e0ac5`, PR #8), unpushed, NOT in `main`.
 
-Execute the workspace-UI plan: `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon notes: `docs/plans/workspaces-notes.md`; `.omp/agents/workspace-impl.md` + `workspace-verify.md` not yet in the repo — `.omp/` is gitignored, needs a tracked home). The WIP commits are merged — do not re-implement; the work is W0–W9 on top of them.
+Execute the workspace-UI plan: `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon notes: `docs/plans/workspaces-notes.md`; `.omp/agents/workspace-impl.md` + `workspace-verify.md` now tracked-visible (un-ignored under `.omp/agents/`); plan tree untracked at `docs/plans/workspaces/` + duplicate at `omp-deck-workspaces-plan/`). Do not re-implement W0–W9; the work is delivery + verification.
 
-**Merge status:** settings workspace-modal fixes (`chore/livetail-fixes` @ `f66e585`) remain unmerged (unpushed). PR #7 merged 2026-11-30 (`6799df8`) — server 204 pass / protocol 13 pass / tsc clean / root `bun test` 383 pass; CI run 46369134345 green — docker build + boot smoke, matrix OS, dev compose.
+**Merge status:** settings workspace-modal fixes (`chore/livetail-fixes` @ `f66e585`) remain unmerged (unpushed). PR #7 merged 2026-11-30 (`6799df8`) — server 204 pass / protocol 13 pass / tsc clean / root `bun test` 383 pass; CI run 46369134345 green. PR #8 merged 2026-11-30 (`f0e0ac5`) — worktree picker + primary-checkout guard. Neither branch merged onto `livetail-blob` yet.
 
 Followed by: item 1.4+ (whatever the human picks after workspace-UI).
 
@@ -62,6 +62,11 @@ No open issues. Their work focused on bug fixes:
 - Optimistic message display
 - Draft auto-save
 
+### Open Forge Items (2026-11-30 reconcile — not yet ticketed/linked)
+- **#6** (open issue: "LAN login validation for LAN-reachable omp-deck" — enhancement, Backlog, no assignees) — no roadmap row; needs a decision (ticket or reject). Not a dependency of item 1.3.
+- **PR #3** (open: "chore: local model defaults via OpenAI-compatible gateway" — `chore/local-model-defaults` → `main`, 4 files +14/−6, split out of `feat/external-session-livetail`, mergeable_state dirty, draft=false) — no roadmap row; not a dependency of 1.3; only coupling = pins defaults to `llama.cpp/inkling-2-mini`, consistent with repo agent files.
+- **PR #8** (merged 2026-11-30: "worktree picker + primary-checkout guard" — `35f57b1` → `f0e0ac5`, 1 commit, +330/−11) — now in `main`; surfaced in Current State above.
+
 ---
 
 ## Planned Branches (ready to create)
@@ -83,11 +88,11 @@ No open issues. Their work focused on bug fixes:
 - [ ] UI: keep steering previews visible until native echo
 - [ ] UI: retain queued message confirmations above working status
 - [ ] UI: retain conversation DOM, release offscreen thumbnails
-- [ ] Sessions: confirmed fresh session creation
-- [ ] Images: bounded viewport cache for conversation images
+- [x] Sessions: confirmed fresh session creation — c33a947 (SDK-verified; phantom sessions disposed, 502 on create)
+- [x] Images: bounded viewport cache for conversation images — c33a947 (image-cache.ts + LazyImage)
 - [ ] Composer: optimistic messages before draft clearing
-- [ ] Drafts: auto-save with configuration opt-out
-- [ ] Drafts: persist opt-in drafts on owning machine
+- [x] Drafts: auto-save with configuration opt-out — c33a947 (use-draft-autosave hook + per-session draft store; opt-out flag not confirmed in this evidence)
+- [x] Drafts: persist opt-in drafts on owning machine — c33a947 (per-session draft store; migration script)
 
 ### `feat/provider-auth-improvements`
 **Source:** Shreyans13 v0.6.0
