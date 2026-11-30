@@ -81,8 +81,10 @@ removed.
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_DEFAULT_CWD` | `process.cwd()` | next session | Working dir for new chat sessions. |
-| `OMP_DECK_WORKSPACES` | _(none)_ | next session | Comma-separated extra workspace roots shown in the picker. |
+| `OMP_DECK_DEFAULT_CWD` | `process.cwd()` | no | Working dir for new chat sessions. |
+| `OMP_DECK_WORKSPACES` | _(none)_ | no | Comma-separated extra workspace roots shown in the picker. |
+
+Values set in the launching shell override the managed `.env`, so Settings → Workspaces changes have no effect while a shell value is set.
 
 ### omp SDK
 
