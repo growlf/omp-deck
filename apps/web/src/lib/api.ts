@@ -129,8 +129,9 @@ export const api = {
 		});
 	},
 	async validatePath(path: string): Promise<{ ok: true } | { ok: false; error: string }> {
-		// Reuse browseDir — if it succeeds (even with 0 entries), the dir exists.
-		// If it fails, convert the rejection into { ok: false; error }.
+		// Reuse browseDir: a successful browse means the path is a readable directory,
+		// even when it holds zero entries — an empty directory is a valid workspace root.
+		// Failures (missing path, a file, unreadable) convert into { ok: false; error }.
 		try {
 			await this.browseDir(path, 1);
 			return { ok: true };

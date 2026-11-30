@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { ChevronDown, Play, RotateCcw, Save, Square, X } from "lucide-react";
+import { Play, RotateCcw, Save, Square, X } from "lucide-react";
 import type {
 	BridgeInfo,
 	BridgeName,

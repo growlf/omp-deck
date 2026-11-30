@@ -58,13 +58,9 @@ no auth layer in the image (front with Tailscale/SSH tunnel):
   on first launch, never overwritten.
 - Web served by Vite: `http://127.0.0.1:5174`. Stop via the launcher.
 
-**`.env` story.** The repo-root `.env` (gitignored) carries your `OMP_DECK_*`
-overrides for the compose stack; `.env.example` (committed) documents the
-defaults. Separately, Settings → Env UI writes the deck-managed `.env` inside
-the data dir (`<dataDir>/.env`, e.g. `./data/.env` on the host in the
-container) — that is the deck's own managed layer, not the compose `.env`.
-It takes effect after the server restarts, once any process-env override is
-removed.
+**`.env` story.** Two layers, different files:
+- The repo-root `.env` (gitignored) is the compose-level override — `docker compose` interpolates it against the worktree's `docker-compose.yml`. `.env.example` (committed) documents what it can carry: the host-level bind-mount vars (`OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_AGENT_HOST` / `OMP_DECK_WORKSPACE`), not the container-side runtime `OMP_DECK_*` values (those live in the compose file).
+- Settings → Env UI writes the deck-managed `.env` inside the data dir (`<dataDir>/.env`, e.g. `./data/.env` on the host in the container) — the deck's own runtime layer, not the compose `.env`. It carries the `OMP_DECK_*` runtime overrides and takes effect after the server restarts, once any process-env override is removed.
 
 ## Variable reference
 

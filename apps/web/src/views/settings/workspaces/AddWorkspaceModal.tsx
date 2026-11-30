@@ -52,6 +52,7 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 	const [loadingBrowse, setLoadingBrowse] = useState(false);
 	const [browseValidated, setBrowseValidated] = useState(false);
 	const [newFolderName, setNewFolderName] = useState("");
+	const [defaultCwd, setDefaultCwd] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);
 
 	const [manualPath, setManualPath] = useState("");
@@ -89,6 +90,7 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 		setBrowsePath(null);
 		setBrowseEntries([]);
 		setBrowseValidated(false);
+		setDefaultCwd(null);
 		setNewFolderName("");
 		setManualPath("");
 		setValidated(false);
@@ -102,6 +104,7 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 			try {
 				const { defaultCwd } = await api.listWorkspaces();
 				if (cancelled) return;
+				setDefaultCwd(defaultCwd || null);
 				if (defaultCwd) await loadBrowse(defaultCwd);
 				else setError("Unable to initialize directory browser");
 			} catch {
@@ -165,10 +168,11 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 	const candidatePath = activeTab === "browse" ? browsePath : manualPath.trim() || null;
 	const normalized = candidatePath ? normalizePath(candidatePath) : null;
 	const isPinned = normalized ? pinnedSet.has(normalized) : false;
+	const isDefault = normalized && defaultCwd ? normalized === normalizePath(defaultCwd) : false;
 	const hasComma = normalized ? normalized.includes(",") : false;
 	const candidateValid = activeTab === "browse" ? browseValidated : validated;
 	const canAdd =
-		!!normalized && !isPinned && !hasComma && candidateValid && !creating && !adding && !validating;
+		!!normalized && !isPinned && !isDefault && !hasComma && candidateValid && !creating && !adding && !validating;
 
 	async function handleAdd(): Promise<void> {
 		if (!normalized || !canAdd) return;
@@ -270,6 +274,11 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 				{isPinned ? (
 					<div className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">
 						Already in the pinned list — remove it or pick another folder.
+					</div>
+				) : null}
+				{isDefault ? (
+					<div className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">
+						This is the current default workspace — it is already set and cannot be added as pinned.
 					</div>
 				) : null}
 				{hasComma ? (

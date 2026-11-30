@@ -73,8 +73,16 @@ export function WorkspaceSection() {
 	}
 
 	async function handleConfirmRemove(cwd: string): Promise<void> {
-		await runAction(() => unpin(cwd));
-		setRemoveCwd(null);
+		setActionError(null);
+		setBusy(true);
+		try {
+			await unpin(cwd);
+			setRemoveCwd(null);
+		} catch (e) {
+			setActionError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setBusy(false);
+		}
 	}
 
 	const renameEntry = renameCwd ? findEntry(renameCwd) : null;

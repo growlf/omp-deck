@@ -145,12 +145,14 @@ export function useWorkspaces() {
 			const cur = await readCurrentEnv();
 			const updates: Record<string, string | null> = { [DEFAULT_CWD_KEY]: p };
 			// Previous default becomes pinned only if it was explicitly set before
-			// the change (deliberate choice, not the implicit server cwd) and is
-			// not already pinned. X itself stays pinned (addWorkspace never removes).
+			// the change (deliberate choice, not the implicit server cwd), is not
+			// already pinned, and is not the path being set as the new default (X) —
+			// pinning the default folder is redundant, not useful.
 			const prevDefault = normalizePath(cur.defaultCwdValue);
 			if (
 				cur.source.defaultCwd === "env-file" &&
 				prevDefault &&
+				prevDefault !== p &&
 				!parseWorkspaces(cur.workspacesValue).includes(prevDefault)
 			) {
 				updates[WORKSPACES_KEY] = addWorkspace(cur.workspacesValue, prevDefault);
