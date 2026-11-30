@@ -7,7 +7,15 @@ All notable changes to omp-deck. The format is loosely based on
 
 ### Added
 
+*Status: draft persistence + draft-flush merged (`c33a947`, `f26adfd`); settings workspace-modal fixes pending (`chore/livetail-fixes`, unpushed).*
+
 - **Dev-in-container stack** (`Dockerfile.dev` + `docker-compose.dev.yml`): bind-mounted sources with Vite HMR and `bun --hot`, isolated from the production stack — separate project (`omp-deck-dev`), separate image, ports 8789/5174, own data/agent dirs, prod untouched.
+- **Workspace UI — draft persistence** (`c33a947`): per-session draft store (`apps/server/src/draft-store.ts` — revision-checked writes, 409 on conflict) with `GET/PUT/DELETE /sessions/:id/draft`; `use-draft-autosave` hook (debounced, revision-tracked); bounded in-memory image cache (`image-cache.ts`) + `LazyImage` for conversation images; fresh-session creation verified against the SDK (phantom sessions disposed, 502 on failure); Dockerfile volume-migration note for pre-existing host-mounted volumes.
+- **Settings — workspace-modal fixes** (`chore/livetail-fixes`): `joinPosixPath` helper + `SettingsView`/`AddWorkspaceModal` fixes — unset-env handling, refresh-on-pin/unpin-catch, `loadingBrowse` init, server-default-cwd initial load, validation invalidation, `setError` reset. *(Pending — not merged; branch unpushed.)*
+
+### Fixed
+
+- **Drafts: live text flushed to the old session's key on session switch** (`f26adfd`): on a session switch the live draft is written under the OLD session's key (not surviving into the new session's composer), any pending debounced write is cancelled at the switch, and the composer restores the NEW session's own persisted draft.
 
 ### Upgrade note
 

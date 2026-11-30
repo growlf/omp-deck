@@ -10,6 +10,8 @@
 - **Version:** 0.6.1 (from Shreyans13 fork)
 - **Base:** `mcbarlowe/omp-deck@ea2a34f` + Shreyans13's v0.6.0/v0.6.1 changes
 - **Running on:** localhost:8788 (server) + localhost:5173 (Vite frontend)
+- **Dev stack (dev-in-container):** 127.0.0.1:8789 (server) + 127.0.0.1:5174 (Vite) — `docker-compose.dev.yml`, isolated from prod
+- **Working on:** worktree `.wt/livetail-blob` — branch `livetail-blob`, the workspace-UI workstream (this worktree's purpose)
 - **Skills:** 115 native skills loaded, no API key required
 - **Git remotes:** `origin` (this fork), `upstream` (Shreyans13/omp-deck)
 
@@ -19,19 +21,21 @@
 
 | # | Phase | Item | Status | Priority | Issue |
 |---|---|---|---|---|---|
-| 1.1 | Dev-in-container | Execute the dev-in-container plan — `docs/plans/dev-in-container.md` (critique log: `docs/plans/dev-in-container-critiques.md`) | DONE — PR #4 merged 2026-11-28 | P0 | — (issues disabled) |
-| 1.2 | Dev-in-container hardening | `chore/dev-in-container-wip` — secret scrub, surgical source mounts, honest docs, autoStart off by default | DONE — PR #7 merged 2026-11-30 | P0 | — (issues disabled) |
+| 1.1 | Dev-in-container | Execute the dev-in-container plan — `docs/plans/dev-in-container.md` (critique log: `docs/plans/dev-in-container-critiques.md`) | DONE — PR #4 merged 2026-11-28 | P0 | — (none ticketed; #6 open) |
+| 1.2 | Dev-in-container hardening | `chore/dev-in-container-wip` — secret scrub, surgical source mounts, honest docs, autoStart off by default | DONE — PR #7 merged 2026-11-30 | P0 | — (none ticketed; #6 open) |
+| 1.3 | Workspace UI | Execute the workspace-UI plan — `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon: `docs/plans/workspaces-notes.md`). WIP commits `c33a947` (draft persistence, bounded image cache) + `f26adfd` (draft flush on switch) already merged. Plan tree still untracked at `omp-deck-workspaces-plan/` — copy into repo (`docs/plans/workspaces/` + `.omp/agents/*.md`) before orchestrator flow | NEXT — plan not yet executed; copy-into-repo is a pre-flight step | P0 | — (none ticketed; #6 open) |
 
-Followed by: item 1.3+ (whatever the human picks after merge).
-
-> Issue is `—`: this repo has issues disabled. Promote to a tracked item once they exist.
+> Issue is `—`: issues are now enabled — open `#6` (LAN login validation) is not ticketed in this table; add once it's picked up.
 
 ## Next Up — the very next thing
 
-**Item 1.2 — merged 2026-11-30** (merge commit `6799df8`, 8 commits incl. review-driven fixes). Branch `chore/dev-in-container-wip`. Hardens the post-merge dev-in-container stack: surgical source mounts (`./apps`, `./packages`, `./node_modules` + manifests — repo root, `.git`, `./kb`, `./data`, `./agent`, root `.env` never reach the container), prod `.env` never seeded into `./.deck-dev/` (tar exclude + sensitive-key scrub), dev env blanks all provider + Telegram keys (ANTHROPIC/OPENAI/OPENROUTER/GROQ/GOOGLE/GEMINI/XAI keys + TELEGRAM_BOT_TOKEN/TELEGRAM_ALLOWED_USERS; the launcher scrub also blanks GEMINI_MODEL), `autoStartCommand` disabled by default (new session lands empty), stale-dist guard corrected (explicit empty `OMP_DECK_WEB_DIST` is authoritative), honest docs (agent dir is probe-only; SDK resolves its own dir), Vite URL strips bare Host ports, prod data dirs gitignored.
-**Merge status:** PR #7 **merged** 2026-11-30 (`6799df8`). `main` now carries the dev-in-container hardening stack. Verified: server 204 pass / protocol 13 pass / tsc clean / root `bun test` 383 pass (2026-11-30); CI run 46369134345 green — docker build + boot smoke, matrix OS, dev compose.
+**Item 1.3 — Workspace UI** — in worktree `.wt/livetail-blob`, branch `livetail-blob` (the workspace-UI workstream; this worktree's purpose). `main` state (per merge 2026-11-30): branch `livetail-blob` fast-forwarded to `main` (`e48e594`); `c33a947` + `f26adfd` in `main`.
 
-Followed by: item 1.3+ (whatever the human picks after merge).
+Execute the workspace-UI plan: `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon notes: `docs/plans/workspaces-notes.md`; `.omp/agents/workspace-impl.md` + `workspace-verify.md` not yet in the repo — `.omp/` is gitignored, needs a tracked home). The WIP commits are merged — do not re-implement; the work is W0–W9 on top of them.
+
+**Merge status:** settings workspace-modal fixes (`chore/livetail-fixes` @ `f66e585`) remain unmerged (unpushed). PR #7 merged 2026-11-30 (`6799df8`) — server 204 pass / protocol 13 pass / tsc clean / root `bun test` 383 pass; CI run 46369134345 green — docker build + boot smoke, matrix OS, dev compose.
+
+Followed by: item 1.4+ (whatever the human picks after workspace-UI).
 
 —
 

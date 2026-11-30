@@ -71,7 +71,9 @@ apps/web/ssl/
 
 # Shared prod workspace + dev-harness scratch dir (local state)
 /workspace/
-.omp/
+.omp/*
+# ...keep the workspace-UI agents trackable (the plan tree's .omp/agents/*.md)
+!.omp/agents/
 
 # Reconcile scratch dir (local, untracked)
 .reconcile/
