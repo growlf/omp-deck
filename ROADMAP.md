@@ -11,7 +11,7 @@
 - **Base:** `mcbarlowe/omp-deck@ea2a34f` + Shreyans13's v0.6.0/v0.6.1 changes
 - **Running on:** localhost:8788 (server) + localhost:5173 (Vite frontend)
 - **Dev stack (dev-in-container):** 127.0.0.1:8789 (server) + 127.0.0.1:5174 (Vite) — `docker-compose.dev.yml`, isolated from prod
-- **Working on:** worktree `.wt/livetail-blob` — branch `livetail-blob` @ `33e3d74`, the workspace-UI workstream (this worktree's purpose). 14 commits ahead of `main` (W0–W9 + P2/P3 fixes, W0 recon, docs), 2 behind `origin/main` (PR #8 merged 2026-11-30) — pushed (`origin/livetail-blob`), PR #9 OPEN (base `main`)
+- **Working on:** worktree `.wt/livetail-blob` — branch `livetail-blob` @ `9ce1108`, the workspace-UI workstream (this worktree's purpose). 17 commits ahead of `main` (W0–W9 + P2/P3 fixes, W0 recon, docs), 2 behind `origin/main` (PR #8 merged 2026-11-30) — pushed (`origin/livetail-blob`), PR #9 OPEN (base `main`)
 - **Skills:** 115 native skills loaded, no API key required
 - **Git remotes:** `origin` (this fork), `upstream` (Shreyans13/omp-deck)
 
@@ -29,7 +29,7 @@
 
 ## Next Up — the very next thing
 
-**Item 1.3 — Workspace UI** — in worktree `.wt/livetail-blob`, branch `livetail-blob` (the workspace-UI workstream; this worktree's purpose). `main` state (2026-11-30): `main` = `f0e0ac5` (PR #8 merged, worktree picker + primary-checkout guard). `livetail-blob` @ `33e3d74`: 14 commits ahead of `main` (W0–W9 + P2/P3 fixes + docs), 2 behind (`35f57b1` + `f0e0ac5`, PR #8), pushed, PR #9 OPEN (base `main`), NOT yet in `main`. Launch/acceptance state: acceptance 15/15 green (isolated stack @ 8740, report + screenshot under `/home/netyeti/.omp-deck-acceptance/`); acceptance stack stopped during cleanup.
+**Item 1.3 — Workspace UI** — in worktree `.wt/livetail-blob`, branch `livetail-blob` (the workspace-UI workstream; this worktree's purpose). `main` state (2026-11-30): `main` = `f0e0ac5` (PR #8 merged, worktree picker + primary-checkout guard). `livetail-blob` @ `9ce1108`: 17 commits ahead of `main` (W0–W9 + P2/P3 fixes + docs), 2 behind (`35f57b1` + `f0e0ac5`, PR #8), pushed, PR #9 OPEN (base `main`), NOT yet in `main`. Launch/acceptance state: acceptance 15/15 green (isolated stack @ 8740, report + screenshot under `/home/netyeti/.omp-deck-acceptance/`); acceptance stack stopped during cleanup.
 
 Execute the workspace-UI plan: `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon notes: `docs/plans/workspaces-notes.md`; `.omp/agents/workspace-impl.md` + `workspace-verify.md` now tracked-visible (un-ignored under `.omp/agents/`); plan tree untracked at `docs/plans/workspaces/` + duplicate at `omp-deck-workspaces-plan/`). Do not re-implement W0–W9; the work is delivery + verification.
 
