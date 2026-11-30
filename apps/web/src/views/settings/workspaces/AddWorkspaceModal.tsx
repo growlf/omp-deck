@@ -248,6 +248,7 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 									setManualPath(e.target.value);
 									setValidated(false);
 									setError(undefined);
+									validationPathRef.current = null;
 								}}
 								placeholder="/home/user/projects/myapp"
 							/>
