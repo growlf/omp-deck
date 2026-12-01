@@ -47,6 +47,27 @@ export function truncate(text: string, max: number): string {
 	if (!text || text.length <= max) return text ?? "";
 	return `${text.slice(0, max - 1)}…`;
 }
+/** Join path segments with POSIX semantics (path.posix.join): empty and `.`
+ * segments are skipped, `..` pops the previous segment, duplicate slashes are
+ * collapsed. Absolute when any part is absolute. Used for filesystem paths in
+ * the browser (the `path` module is not importable there). */
+export function joinPosixPath(...parts: (string | undefined | null)[]): string {
+	const absolute = parts.some((p) => typeof p === "string" && p.startsWith("/"));
+	const segments: string[] = [];
+	for (const part of parts) {
+		if (!part) continue;
+		for (const segment of String(part).split("/")) {
+			if (segment === "" || segment === ".") continue;
+			if (segment === "..") {
+				segments.pop();
+				continue;
+			}
+			segments.push(segment);
+		}
+	}
+	const joined = segments.join("/");
+	return (absolute ? "/" : "") + joined;
+}
 
 /** UUID-ish id; falls back to Math.random in insecure contexts where crypto.randomUUID is absent. */
 export function randomId(): string {
