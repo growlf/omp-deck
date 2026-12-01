@@ -47,10 +47,13 @@ export function truncate(text: string, max: number): string {
 	if (!text || text.length <= max) return text ?? "";
 	return `${text.slice(0, max - 1)}…`;
 }
-/** Join path segments with POSIX semantics (path.posix.join): empty and `.`
- * segments are skipped, `..` pops the previous segment, duplicate slashes are
- * collapsed. Absolute when any part is absolute. Used for filesystem paths in
- * the browser (the `path` module is not importable there). */
+/** Join path segments with POSIX-ish semantics: empty and `.` segments are
+ * skipped, `..` pops the previous segment (no-op at root), duplicate slashes
+ * are collapsed. Absolute when any part is absolute. Not byte-identical with
+ * `path.posix.join` for mixed relative/absolute joins. POSIX-only: backslashes
+ * are not treated as separators (callers must pre-normalize via normalizePath).
+ * Used for filesystem paths in the browser (the `path` module is not importable
+ * there). */
 export function joinPosixPath(...parts: (string | undefined | null)[]): string {
 	const absolute = parts.some((p) => typeof p === "string" && p.startsWith("/"));
 	const segments: string[] = [];

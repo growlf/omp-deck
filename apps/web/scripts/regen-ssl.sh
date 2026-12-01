@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate dev SSL certificates and reinstall the CA.
-# Usage: cd apps/web && bash scripts/regen-ssl.sh
+# Linux/Debian-Ubuntu only — install step uses sudo + update-ca-certificates
+# (the trust store paths are not portable). Run from any cwd.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$SCRIPT_DIR"

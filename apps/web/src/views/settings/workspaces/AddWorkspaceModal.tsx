@@ -125,6 +125,10 @@ export function AddWorkspaceModal({ open, onClose, pinnedRaw, onAdd }: AddWorksp
 	async function handleCreateFolder(): Promise<void> {
 		const name = newFolderName.trim();
 		if (!name || !browsePath) return;
+		if (name.includes("/") || name.includes("\\") || name === "." || name === "..") {
+			setError("Folder name cannot contain slashes or be '.' or '..'");
+			return;
+		}
 		const fullPath = joinPosixPath(browsePath, name);
 		setCreating(true);
 		try {
