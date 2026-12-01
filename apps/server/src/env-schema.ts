@@ -138,7 +138,7 @@ export const ENV_SCHEMA: EnvSchemaEntry[] = [
 		sensitive: false,
 		restartRequired: false,
 		hotApply: true,
-		description: "Default omp SDK model identifier.",
+		description: "Default omp SDK model identifier. Not consumed by the SDK path yet (wiring pending) — for now the SDK uses the default model from ~/.omp/agent/config.yml.",
 	},
 	{
 		key: "TELEGRAM_BOT_TOKEN",
