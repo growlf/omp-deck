@@ -341,12 +341,16 @@ function isCwdAllowed(cwd: string): boolean {
 	const home = process.env.HOME ?? process.env.USERPROFILE ?? "";
 	if (!home) return false;
 	try {
-		const resolved = path.resolve(cwd);
-		const homeResolved = path.resolve(home);
+		// Compare REALPATHS, not raw resolved strings: on macOS /var and /tmp
+		// are symlinks to /private/..., so a raw `path.resolve(home)` never
+		// matches the `realpathSync`'d parent computed upstream in the mkdir
+		// route — the 403 on CI. realpathSync throws for missing paths, which
+		// is the desired fail-closed behavior.
+		const resolved = realpathSync(cwd);
+		const homeResolved = realpathSync(home);
 		const rel = path.relative(homeResolved, resolved);
 		if (rel.startsWith("..") || path.isAbsolute(rel)) return false;
-		// Reject if cwd doesn't actually exist on disk — fail closed.
-		return existsSync(resolved) && statSync(resolved).isDirectory();
+		return statSync(resolved).isDirectory();
 	} catch {
 		return false;
 	}

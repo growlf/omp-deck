@@ -103,6 +103,26 @@ describe("POST /fs/mkdir", () => {
 		}
 	});
 
+	test("allows a target under a symlinked tmp root (macOS /var → /private/var)", async () => {
+		// macOS tmpdir() lives under /var, a symlink to /private/var — the raw
+		// HOME can therefore contain a symlinked segment while the route
+		// realpaths the parent. Regression for the macOS 403 failure.
+		const parent = await fse.mkdtemp(path.join(os.tmpdir(), "omp-deck-symlinked-"));
+		try {
+			const link = path.join(parent, "tmp");
+			await fse.symlink(parent, link);
+			const rawTmpRoot = path.join(link, "real-home");
+			await fse.mkdir(rawTmpRoot);
+			process.env.HOME = rawTmpRoot;
+			const target = path.join(rawTmpRoot, "new-folder");
+			const res = await post({ path: target });
+			expect(res.status).toBe(200);
+			expect(fs.existsSync(target)).toBe(true);
+		} finally {
+			await fse.rm(parent, { recursive: true, force: true });
+		}
+	});
+
 	test("returns 409 when the target already exists", async () => {
 		const target = path.join(tmpRoot, "existing");
 		fs.mkdirSync(target);
