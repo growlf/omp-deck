@@ -33,6 +33,8 @@ COPY --chown=1000:1000 packages/protocol/package.json packages/protocol/
 COPY --chown=1000:1000 apps/server/package.json apps/server/
 COPY --chown=1000:1000 apps/web/package.json apps/web/
 COPY --chown=1000:1000 apps/bridges/telegram/package.json apps/bridges/telegram/
+# SDK patches — package.json's patchedDependencies points at them; bun install errors without them.
+COPY --chown=1000:1000 patches patches/
 # Full deps (NOT --production): devDependencies (vite) are needed at runtime.
 RUN bun install --frozen-lockfile && chown -R 1000:1000 /app
 
