@@ -7,18 +7,22 @@ import { RunDetailView } from "./views/RunDetailView";
 import { InboxView } from "./views/InboxView";
 import { MarketplaceView } from "./views/MarketplaceView";
 import { KbView } from "./views/KbView";
-import { SkillsView } from "./views/SkillsView";
+import { CapabilitiesView } from "./views/CapabilitiesView";
+import { Navigate } from "react-router-dom";
 import { SettingsView } from "./views/SettingsView";
 import { IntegrationsView } from "./views/IntegrationsView";
 import { OnboardingView } from "./views/OnboardingView";
-import { onboardingApi } from "./lib/onboarding-api";
+import { ConfigCheckView } from "./views/ConfigCheckView";
+import { onboardingApi } from "@/lib/onboarding-api";
 
 /**
  * First-paint redirect: if the server reports `needsOnboarding`, route
- * brand-new users to the wizard instead of an empty chat. Only triggers
- * once per page load and only when the user lands on `/` — typing any
- * other URL bypasses the gate (the wizard is escapable, and we don't
- * want to re-trap users who already saw it).
+ * brand-new users to the wizard instead of an empty chat. When the deck
+ * is already configured out-of-band (`configExists` — KB exists, a
+ * provider credential, or a start.md) but the onboarding flag was never
+ * written, route to the advisory config-check screen instead of the full
+ * wizard. Fires once per page load on any URL — the wizard is not a
+ * destination for an already-configured deck.
  */
 function OnboardingGate() {
 	const navigate = useNavigate();
@@ -27,11 +31,14 @@ function OnboardingGate() {
 	useEffect(() => {
 		if (checked.current) return;
 		checked.current = true;
-		if (location.pathname !== "/") return; // user explicitly navigated; respect that
 		void onboardingApi
 			.state()
 			.then((state) => {
-				if (state.needsOnboarding) navigate("/onboarding", { replace: true });
+				if (!state.needsOnboarding) return;
+				const target = state.configExists ? "/config-check" : "/onboarding";
+				if (location.pathname !== target) {
+					navigate(target, { replace: true });
+				}
 			})
 			.catch(() => {
 				// State endpoint failed — don't block the app. Onboarding can be
@@ -51,11 +58,13 @@ const router = createBrowserRouter([
 			{ path: "/routines/:id/runs/:runId", element: <RunDetailView /> },
 			{ path: "/inbox", element: <InboxView /> },
 			{ path: "/marketplace", element: <MarketplaceView /> },
-			{ path: "/skills", element: <SkillsView /> },
+			{ path: "/capabilities", element: <CapabilitiesView /> },
+			{ path: "/skills", element: <Navigate to="/capabilities" replace /> },
 			{ path: "/kb", element: <KbView /> },
 			{ path: "/integrations", element: <IntegrationsView /> },
 			{ path: "/settings", element: <SettingsView /> },
 			{ path: "/onboarding", element: <OnboardingView /> },
+			{ path: "/config-check", element: <ConfigCheckView /> },
 		],
 	},
 ]);

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Play, RotateCcw, Save, Square, X } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Play, RotateCcw, Save, ShieldCheck, Square, X } from "lucide-react";
 import type {
 	BridgeInfo,
 	BridgeName,
@@ -45,6 +45,7 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 export function SettingsView() {
 	const [params, setParams] = useSearchParams();
+	const navigate = useNavigate();
 	const selected = normalizeSection(params.get("section"));
 
 	function setSection(section: SectionId): void {
@@ -62,6 +63,13 @@ export function SettingsView() {
 					<div className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-paper px-3">
 						<div className="meta">Settings</div>
 						<div className="text-xs text-ink-3">Configure this local deck instance</div>
+						<button
+							type="button"
+							onClick={() => navigate("/config-check")}
+							className="ml-auto flex items-center gap-1.5 rounded border border-line px-2.5 py-1 text-xs font-medium text-ink-2 hover:border-ink-3 hover:text-ink"
+						>
+							<ShieldCheck className="h-3.5 w-3.5" /> Run configuration check
+						</button>
 					</div>
 					<div className="grid min-h-0 flex-1 grid-cols-[220px_1fr] overflow-hidden">
 						<nav className="border-r border-line bg-paper-2/40 p-2">

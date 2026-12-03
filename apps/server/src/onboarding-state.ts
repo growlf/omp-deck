@@ -1,39 +1,23 @@
 /**
- * Onboarding state — detects whether a brand-new user should see the
- * first-run wizard, and persists the "they're done" flag so it never
- * re-triggers.
+ * Onboarding state — detects whether a brand-new install should see
+ * the first-run wizard, and persists the "they're done" flag so it
+ * never re-triggers.
  *
- * Three signals feed the decision:
- *
- *   1. `<dataDir>/onboarding.json` — explicit completion flag. Once
- *      written, onboarding is settled regardless of everything else.
- *   2. The welcome task (T-1, seeded on first DB boot). If a user
- *      moved it to `done` or `archived`, they're a returning user.
- *   3. Persisted sessions on disk. Any non-zero count means they've
- *      used the deck before.
- *
- * The combination matters for the returning-user case: existing
- * installs predate this module, so the flag won't exist. We must NOT
- * dump existing users into the wizard. The rule is:
+ * The flag is the only signal:
  *
  *   - flag exists                            → settled (never show)
- *   - flag missing + welcome done            → silently mark settled
- *   - flag missing + any session             → silently mark settled
- *   - flag missing + welcome backlog + no    → show wizard
- *     sessions
+ *   - flag missing                           → needsOnboarding: true
  *
- * "Silently mark settled" writes the flag so the detection only runs
- * once per install. The flag carries a `version` so future versions of
- * the wizard can re-trigger when there are new must-show steps.
+ * The web gate uses the same composite state plus `configExists` to
+ * decide whether the wizard shows a bare setup path (no config yet) or
+ * the config-check screen (existing config to accept/review).
  *
- * Composite read also enumerates whether the user has any provider
- * credentials, a kb root that exists, and a `/start` command — the
- * wizard uses these to tick each step's "already done" state, so a
- * user who set things up out-of-band doesn't have to redo them.
+ * Composite read also enumerates whether any provider credentials are
+ * present, the kb root path exists, and a `/start` command exists —
+ * shared by the wizard and the config-check screen.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import * as os from "node:os";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 
 import type { OnboardingState, OnboardingStateProvider } from "@omp-deck/protocol";
@@ -43,7 +27,6 @@ import { getDataDir } from "./env-store.ts";
 import { resolveKbRoot } from "./kb-service.ts";
 import { logger } from "./log.ts";
 import { readStartCommand } from "./orientation-store.ts";
-import { getDb } from "./db/index.ts";
 
 const log = logger("onboarding");
 
@@ -86,56 +69,6 @@ function writeFlag(flag: OnboardingFlagFile): void {
 }
 
 /**
- * Returns true when the seed welcome task (T-1) exists AND is sitting
- * in `s_backlog`. Anything else (moved, done, archived, or absent
- * entirely) is treated as "user has interacted with the kanban."
- */
-function welcomeTaskIsInBacklog(): boolean {
-	try {
-		const row = getDb()
-			.query<{ state_id: string; archived_at: string | null }, [number]>(
-				"SELECT state_id, archived_at FROM tasks WHERE display_id = ? LIMIT 1",
-			)
-			.get(1) as { state_id: string; archived_at: string | null } | null;
-		if (!row) return false; // No T-1 at all = not a fresh install (or older than the seed feature)
-		if (row.archived_at) return false;
-		return row.state_id === "s_backlog";
-	} catch (err) {
-		log.warn("welcome-task probe failed", err);
-		return false;
-	}
-}
-
-/**
- * Persisted-session count — "has the user ever opened a chat on this
- * machine." Counts session JSONL files on disk.
- */
-async function persistedSessionCount(): Promise<number> {
-	try {
-		const sessionsDir = path.join(
-			process.env.OMP_AGENT_DIR?.trim() || path.join(os.homedir(), ".omp", "agent"),
-			"sessions",
-		);
-		if (!existsSync(sessionsDir)) return 0;
-		let count = 0;
-		for (const entry of readdirSync(sessionsDir)) {
-			try {
-				const stat = statSync(path.join(sessionsDir, entry));
-				if (stat.isFile() && entry.endsWith(".jsonl")) count += 1;
-			} catch {
-				// ignore stat failure on individual entries
-			}
-		}
-		return count;
-	} catch (err) {
-		log.warn("session-count probe failed", err);
-		return 0;
-	}
-}
-
-
-
-/**
  * Inspect provider credentials. Returns the deck-relevant subset that
  * the wizard's "Connect provider" step needs to render tick marks.
  */
@@ -161,62 +94,53 @@ async function readProviders(): Promise<OnboardingStateProvider[]> {
 
 /**
  * Compose the full state object the wizard consumes on mount and after
- * each step. Also applies the silent-settle rule for returning users:
- * if there's no flag but the user has clearly used the deck before, we
- * write the flag here so subsequent reads short-circuit.
+ * each step. The flag alone decides `needsOnboarding`: the gate renders
+ * the wizard (or the config check) whenever that flag is missing —
+ * there is no returning-user heuristic and no silent settle.
  */
 export async function getOnboardingState(): Promise<OnboardingState> {
 	const existingFlag = readFlag();
+	const providers = await readProviders();
+	const kbRoot = resolveKbRoot();
+	const kbExists = existsSync(kbRoot);
+	let kbWritable = false;
+	if (kbExists) {
+		try {
+			accessSync(kbRoot, constants.W_OK);
+			kbWritable = true;
+		} catch {
+			kbWritable = false;
+		}
+	}
+	const startCommandExists = readStartCommand().exists;
+	const configExists = providers.length > 0 || kbExists || startCommandExists;
+
 	if (existingFlag) {
 		return {
 			needsOnboarding: false,
 			completedAt: existingFlag.completedAt,
 			skipped: existingFlag.skipped ?? false,
 			version: existingFlag.version,
-			providers: await readProviders(),
-			kbRoot: resolveKbRoot(),
-			kbExists: existsSync(resolveKbRoot()),
-			startCommandExists: readStartCommand().exists,
+			providers,
+			kbRoot,
+			kbExists,
+			kbWritable,
+			startCommandExists,
+			configExists,
 		};
 	}
 
-	// No flag — apply the returning-user heuristic.
-	const sessions = await persistedSessionCount();
-	const welcomeBacklog = welcomeTaskIsInBacklog();
-	const returningUser = sessions > 0 || !welcomeBacklog;
-
-	if (returningUser) {
-		const flag: OnboardingFlagFile = {
-			version: CURRENT_VERSION,
-			completedAt: new Date().toISOString(),
-			skipped: false,
-		};
-		writeFlag(flag);
-		log.info(
-			`onboarding silently settled for returning user (sessions=${sessions}, welcomeInBacklog=${welcomeBacklog})`,
-		);
-		return {
-			needsOnboarding: false,
-			completedAt: flag.completedAt,
-			skipped: false,
-			version: flag.version,
-			providers: await readProviders(),
-			kbRoot: resolveKbRoot(),
-			kbExists: existsSync(resolveKbRoot()),
-			startCommandExists: readStartCommand().exists,
-		};
-	}
-
-	// Genuine first-run.
 	return {
 		needsOnboarding: true,
 		completedAt: null,
 		skipped: false,
 		version: CURRENT_VERSION,
-		providers: await readProviders(),
-		kbRoot: resolveKbRoot(),
-		kbExists: existsSync(resolveKbRoot()),
-		startCommandExists: readStartCommand().exists,
+		providers,
+		kbRoot,
+		kbExists,
+		kbWritable,
+		startCommandExists,
+		configExists,
 	};
 }
 

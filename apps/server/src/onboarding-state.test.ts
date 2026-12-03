@@ -5,11 +5,12 @@
  *   - markOnboardingComplete persists a flag readable by getOnboardingState
  *   - resetOnboardingForTests removes the persisted flag
  *   - skipped=true round-trips through the flag
+ *   - composite fields include kbRoot + kbExists + startCommandExists + configExists
  *
- * The harder paths (silently-settle for returning users, welcome-task
- * probe) depend on a live DB + live auth-storage and are exercised by
- * the integration smoke that runs at the end of the PR work — not worth
- * the mock surface for unit-level.
+ * The flag is the ONLY signal: flag missing → needsOnboarding: true,
+ * regardless of whether any provider, tasks, or sessions exist. The
+ * integration smoke runs at the end of the PR work to exercise live
+ * DB + live auth-storage paths; the unit tests cover the flag machinery.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -55,30 +56,24 @@ describe("onboarding-state", () => {
 		expect(state.skipped).toBe(true);
 	});
 
-	test("resetOnboardingForTests clears the flag", async () => {
+	test("resetOnboardingForTests clears the flag → needsOnboarding: true", async () => {
 		markOnboardingComplete(false);
 		expect((await getOnboardingState()).needsOnboarding).toBe(false);
 		resetOnboardingForTests();
-		// Now needsOnboarding depends on the welcome-task / sessions heuristic.
-		// On a fresh tmpdir with no DB and no sessions, the heuristic should
-		// fall through to "fresh install" (welcomeBacklog=false because no
-		// DB, sessions=0). That actually trips the returning-user rule
-		// because `welcomeInBacklog` returns false when the DB query fails,
-		// which we treat as "user has interacted." Document this asymmetry:
-		// the only true "needs onboarding" path is when the DB IS open AND
-		// T-1 IS in backlog AND zero sessions exist. Outside that, we lean
-		// toward NOT showing the wizard — safer for existing users.
+		// Flag gone → the gate routes to the wizard or config check.
 		const state = await getOnboardingState();
-		expect(state.needsOnboarding).toBe(false);
+		expect(state.needsOnboarding).toBe(true);
 	});
 
-	test("composite state includes kbRoot + kbExists + startCommandExists fields", async () => {
+	test("composite state includes kbRoot + kbExists + startCommandExists + configExists fields", async () => {
 		markOnboardingComplete(false);
 		const state = await getOnboardingState();
 		expect(typeof state.kbRoot).toBe("string");
 		expect(state.kbRoot.length).toBeGreaterThan(0);
 		expect(typeof state.kbExists).toBe("boolean");
+		expect(typeof state.kbWritable).toBe("boolean");
 		expect(typeof state.startCommandExists).toBe("boolean");
 		expect(Array.isArray(state.providers)).toBe(true);
+		expect(typeof state.configExists).toBe("boolean");
 	});
 });

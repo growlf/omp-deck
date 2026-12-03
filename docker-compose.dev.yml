@@ -4,18 +4,21 @@
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 #
 # Isolates from production: separate project (omp-deck-dev), separate image,
-# dev ports (8789 server / 5174 Vite, loopback-only), separate kb/data/agent
-# dirs under ./.deck-dev/ (copies, never prod's), and no provider or Telegram
-# secrets (scrubbed below). The prod stack (omp-deck / 8788) is untouched.
+# dev ports (8789 server / 5174 Vite, loopback-only), and two different kinds of
+# mounts: prod's REAL KB and skills library mounted READ-ONLY (dev loads what prod
+# sees, but can never write into them), plus dev-owned ./.deck-dev/ (sessions,
+# settings, DB, agent hold, workspace — never prod's live data or tree).
+# No provider or Telegram secrets (scrubbed below). The prod stack (omp-deck /
+# 8788) is untouched.
 #
 # Surgical source mounts (NOT a whole-repo mount): only the manifests, the
-# source trees, and the host-installed node_modules — so prod's ./kb, ./data,
-# ./agent, ./workspace-adjacent state, .git, and any root .env stay invisible
-# to the dev container. Runtime node_modules come from the mounted tree —
-# keep host ./node_modules in sync (`bun install`) before `up`.
-# No HTTPS by default; if apps/web/ssl/{ca,server,server-key}.pem exist (gitignored,
-# live-mounted via ./apps), Vite switches to HTTPS — point the browser at
-# https://127.0.0.1:5174 instead. No host networking, no named shadow volumes.
+# source trees, and the host-installed node_modules — prod's .git and every
+# root .env stay invisible to the dev container. Runtime node_modules come from
+# the mounted tree — keep host ./node_modules in sync (`bun install`) before `up`.
+# Dev is plain HTTP (OMP_DECK_DEV=1, set in the env block): the ssl/ dir is
+# ignored, the page is http://, and the browser opens a ws:// connection
+# directly to the server port (no Vite WS proxy). Prod keeps the self-signed
+# TLS. No host networking, no named shadow volumes.
 
 name: omp-deck-dev
 
@@ -27,12 +30,17 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    # Loopback-only published ports. NO network_mode (host networking) — the
-    # host publish is what isolates it from the LAN. The base file's
-    # 127.0.0.1:8788:8788 is REPLACED (!override).
+    # Loopback always; LAN + NetBird published when the two .env vars are
+    # set (same vars as the prod compose). NO network_mode (host networking) —
+    # the host publish is what isolates it from the LAN by default. The base
+    # file's 127.0.0.1:8788:8788 is REPLACED (!override).
     ports: !override
-      - "127.0.0.1:8789:8789"
-      - "127.0.0.1:5174:5174"
+      - "127.0.0.1:8789:8789" # loopback (always)
+      - "${OMP_DECK_LAN_BIND:-127.0.0.1}:8789:8789" # LAN (set in .env)
+      - "${OMP_DECK_NETBIRD_BIND:-127.0.0.1}:8789:8789" # NetBird (set in .env)
+      - "127.0.0.1:5174:5174" # loopback (always)
+      - "${OMP_DECK_LAN_BIND:-127.0.0.1}:5174:5174" # LAN (set in .env)
+      - "${OMP_DECK_NETBIRD_BIND:-127.0.0.1}:5174:5174" # NetBird (set in .env)
     environment:
       # Empty value is authoritative (resolveWebDist returns undefined for
       # explicit empty — no fallback to cwd-relative layouts). Vite owns the
@@ -41,19 +49,22 @@ services:
       # Dev-only managed-state dir (sibling of prod data; same container path as prod).
       OMP_DECK_DATA_DIR: "/data/omp-deck"
       OMP_DECK_DB_PATH: "/data/omp-deck/deck.dev.db"
-      OMP_DECK_DEFAULT_CWD: "/workspace"
       # The container listens on 0.0.0.0 inside its network namespace; the
       # host-side loopback publish is what isolates it from the LAN.
       OMP_DECK_HOST: "0.0.0.0"
       OMP_DECK_PORT: "8789"
       OMP_DECK_WEB_PORT: "5174"
+      # Force plain HTTP: no ssl/ dir is read, the page is http://, and the
+      # browser opens a ws:// connection directly to the server port instead
+      # of going through the Vite proxy (which hangs on /ws upgrades).
+      OMP_DECK_DEV: "1"
       NODE_ENV: "development"
       OMP_DECK_KB_ROOT: "/home/bun/kb"
-      # Scrubbed so the seeded ./.deck-dev/data/.env (copied from prod's .env)
-      # and seed-time provider keys cannot reach the dev stack. Compose env
-      # wins over the managed .env (loadManagedEnvIntoProcess only sets keys
-      # absent from process.env); all three are non-secret-or-required tokens
-      # that must never ride the dev loop.
+      # Scrubbed so provider keys in .env (or the managed .env in
+      # ./.deck-dev/data) cannot reach the dev stack. Compose env wins over
+      # the managed .env (loadManagedEnvIntoProcess only sets keys absent
+      # from process.env); these are non-secret-or-required tokens that must
+      # never ride the dev loop.
       ANTHROPIC_API_KEY: ""
       OPENAI_API_KEY: ""
       OPENROUTER_API_KEY: ""
@@ -65,22 +76,57 @@ services:
       TELEGRAM_ALLOWED_USERS: ""
     volumes: !override
       # Surgical source mounts — do NOT mount the repo root (.:/app would hand
-      # the dev stack prod's kb/data/agent/workspace, .git, and every root .env).
+      # the dev stack prod's .git and every root .env). .git and the root .env
+      # stay invisible to the dev container; the real KB and skills are the only
+      # prod-visible mounts, and both are read-only.
       - ./package.json:/app/package.json
       - ./bun.lock:/app/bun.lock
       - ./tsconfig.base.json:/app/tsconfig.base.json
       - ./node_modules:/app/node_modules
       - ./packages:/app/packages
-      # apps/web/ssl/{ca,server,server-key}.pem (gitignored, read-mounted via ./apps) are
-      # read by the dev container for Vite HTTPS — accepted same-host tradeoff (uid 1000), not a prod leak.
+      # ./apps is read-mounted; the ssl/ dir inside it is NOT read in dev
+      # (OMP_DECK_DEV=1) — the dev Vite server serves plain HTTP.
       - ./apps:/app/apps
-      # Dev-only copies of prod's kb/data/agent (seeded by the launcher; never
-      # prod's live data — dev must not corrupt or share it).
-      - ./.deck-dev/kb:/home/bun/kb
+      # Dev-owned managed state — sessions, settings, DB, agent hold. These
+      # are fresh per machine and never prod's live data.
       - ./.deck-dev/data:/data/omp-deck
       - ./.deck-dev/agent:/data/omp-agent
-      # Shared workspace (same tradeoff as prod — the dev loop targets the same tree).
-      - ./workspace:/workspace
+      # The REAL KB and skills library, mounted READ-ONLY — dev loads what prod
+      # sees, but writes (content, installs, edits) fail loudly instead of
+      # risking contamination of your real config, settings, skills, etc. The
+      # host paths come from .env (OMP_DECK_KB_HOST / OMP_DECK_SKILLS_HOST).
+      - ${OMP_DECK_KB_HOST:-./kb}:/home/bun/kb:ro
+      - ${OMP_DECK_SKILLS_HOST:-./skills}:/home/bun/.omp/agent/skills:ro
+      - ${OMP_DECK_AGENTS_HOST:-./agent/agents}:/home/bun/.omp/agent/agents:ro
+      - ${OMP_DECK_COMMANDS_HOST:-./agent/commands}:/home/bun/.omp/agent/commands:ro
+      # Provider credentials — the REAL agent.db the SDK reads on boot. RW in
+      # prod and dev (the SDK writes to agent.db at session create — RO breaks it).
+      # shm/wal ride along so SQLite can open the WAL-mode db.
+      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}:/home/bun/.omp/agent/agent.db
+      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}-shm:/home/bun/.omp/agent/agent.db-shm
+      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}-wal:/home/bun/.omp/agent/agent.db-wal
+      # Model + config files — the custom llama.cpp model (models.yml) and
+      # the enabled-model / modelRoles config. Without these the SDK has
+      # only built-in models and zero available models — fresh sessions
+      # start with no model and the chat dies with "No model selected".
+      # Both are read-only.
+      - ${OMP_DECK_MODELS_YML_HOST:-./agent/models.yml}:/home/bun/.omp/agent/models.yml:ro
+      - ${OMP_DECK_CONFIG_YML_HOST:-./agent/config.yml}:/home/bun/.omp/agent/config.yml:ro
+      # Extension file — the omp-native extension config.yml references by
+      # absolute path. The container mounts the file at that same absolute
+      # path (the SDK never falls back to ~/.omp/agent). Read-only.
+      - ${OMP_DECK_EXTENSION_HOST:-./agent/omp-native.js}:${OMP_DECK_EXTENSION_CONTAINER_PATH:-/home/bun/.omp/agent/omp-native.js}:ro
+      # Dev-owned workspace — the agent operates here, isolated from prod's
+      # ./workspace (prod still mounts the real one; dev never touches it).
+      - ./.deck-dev/workspace:/workspace
+      # Projects tree — dev browses the same host Projects dir through the
+      # picker; pin projects here without touching prod's mounts.
+      - ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}:/home/bun/Projects
+      # Optional browse trees — Documents / Downloads / Pictures, each at
+      # /home/bun/<name>. Read-only in dev, same pattern as the Projects tree.
+      - ${OMP_DECK_DOCS_HOST:-./Documents}:/home/bun/Documents:ro
+      - ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}:/home/bun/Downloads:ro
+      - ${OMP_DECK_PICTURES_HOST:-./Pictures}:/home/bun/Pictures:ro
     command: ["bun", "run", "dev"]
     # Dev brings its own health or none (resets the base file's prod healthcheck).
     healthcheck: !reset

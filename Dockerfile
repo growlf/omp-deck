@@ -47,7 +47,6 @@ ENV OMP_DECK_WEB_DIST="" \
     OMP_DECK_HOST=0.0.0.0 \
     OMP_DECK_PORT=8788 \
     OMP_DECK_WEB_PORT=5173 \
-    OMP_DECK_DEFAULT_CWD=/workspace \
     OMP_DECK_KB_ROOT=/home/bun/kb \
     NODE_ENV=production
 
@@ -58,7 +57,10 @@ ENV OMP_DECK_WEB_DIST="" \
 #   docker run --rm -v <volume>:/d alpine chown -R 1000:1000 /d
 # (repeat for the host-mounted OMP_DECK_DATA / OMP_DECK_AGENT_HOST dirs; match
 # the uid your host user runs with or map it with a bind-mount owner override).
-RUN mkdir -p /data/omp-deck /data/omp-agent && chown -R 1000:1000 /data/omp-deck /data/omp-agent
+RUN mkdir -p /data/omp-deck /data/omp-agent \
+    && chown -R 1000:1000 /data/omp-deck /data/omp-agent \
+    && mkdir -p /home/bun/.omp/agent \
+    && chown -R 1000:1000 /home/bun/.omp
 USER 1000:1000
 
 WORKDIR /app

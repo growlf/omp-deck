@@ -26,12 +26,17 @@ ENV OMP_DECK_WEB_DIST="" \
     OMP_DECK_HOST=0.0.0.0 \
     OMP_DECK_PORT=8789 \
     OMP_DECK_WEB_PORT=5174 \
-    OMP_DECK_DEFAULT_CWD=/workspace \
     OMP_DECK_KB_ROOT=/home/bun/kb \
     NODE_ENV=development
 
 RUN mkdir -p /data/omp-deck /data/omp-agent \
-    && chown -R 1000:1000 /data/omp-deck /data/omp-agent
+    && chown -R 1000:1000 /data/omp-deck /data/omp-agent \
+    && mkdir -p /home/bun/.omp/agent \
+    && chown -R 1000:1000 /home/bun/.omp
+# Pre-create the .omp/agent parent (bun-owned) BEFORE the skills bind mount:
+# without it, the mount target for /home/bun/.omp/agent/skills makes the
+# runtime create root-owned parents, which blocks the SDK from writing
+# /home/bun/.omp/logs, sessions, and auth at boot.
 
 USER 1000:1000
 

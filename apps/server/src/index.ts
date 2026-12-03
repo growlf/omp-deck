@@ -7,8 +7,8 @@ import { loadManagedEnvIntoProcess } from "./env-store.ts";
 loadManagedEnvIntoProcess();
 
 import type { Server, ServerWebSocket } from "bun";
+import * as fs from "node:fs";
 import * as path from "node:path";
-
 import { InProcessAgentBridge } from "./bridge/in-process.ts";
 import { RoutinesRunner } from "./routines-runner.ts";
 import { closeDb, openDb } from "./db/index.ts";
@@ -21,6 +21,7 @@ import { WsHub, type ConnectionData } from "./ws.ts";
 import { MarketplaceService } from "./marketplace-service.ts";
 import { setTheme } from "@oh-my-pi/pi-coding-agent/ui/theme/service";
 import { SkillsService } from "./skills-service.ts";
+import { AgentsService } from "./agents-service.ts";
 import { startSkillsWatcher } from "./skills-watcher.ts";
 import { KbService, resolveKbRoot } from "./kb-service.ts";
 import { startKbWatcher } from "./kb-watcher.ts";
@@ -108,6 +109,7 @@ async function main(): Promise<void> {
 	const autoStartDone = supervisor.autoStart().catch((err) => { log.error("bridge auto-start failed", err); });
 	const marketplaceService = new MarketplaceService();
 	const skillsService = new SkillsService(config, marketplaceService);
+	const agentsService = new AgentsService(config);
 	const kbService = new KbService({ root: resolveKbRoot() });
 	const router = buildRouter(
 		bridge,
@@ -116,6 +118,7 @@ async function main(): Promise<void> {
 		supervisor,
 		marketplaceService,
 		skillsService,
+		agentsService,
 		kbService,
 		{ restartServer: () => scheduleRestart(server) },
 	);
@@ -123,9 +126,34 @@ async function main(): Promise<void> {
 	const kbWatcherDispose = startKbWatcher(kbService);
 	const ws = new WsHub(bridge);
 
+	// Self-signed TLS, prod only — the same CA the browser trusts via
+	// /usr/local/share/ca-certificates (see the vite.config.ts comment).
+	// In dev (OMP_DECK_DEV=1) the ssl dir is deliberately ignored so the page
+	// is plain HTTP and the direct WS target stays ws://. The server never
+	// falls back to the landing page when certs are absent — it serves plain
+	// HTTP, matching the vite fallback.
+	const DEV = process.env.OMP_DECK_DEV === "1";
+	const sslDir = path.resolve(__dirname, "..", "..", "web", "ssl");
+	let tlsOpts: { cert: string; key: string } | undefined;
+	if (!DEV) {
+		try {
+			const certPath = path.join(sslDir, "server.pem");
+			const keyPath = path.join(sslDir, "server-key.pem");
+			if (fs.existsSync(certPath) && fs.existsSync(keyPath)) {
+				tlsOpts = {
+					cert: fs.readFileSync(certPath, "utf8"),
+					key: fs.readFileSync(keyPath, "utf8"),
+				};
+			}
+		} catch (err) {
+			log.warn(`ssl dir unreadable — serving plain HTTP`, err);
+		}
+	}
+
 	server = Bun.serve<ConnectionData>({
 		hostname: config.host,
 		port: config.port,
+		tls: tlsOpts,
 		fetch(req, srv) {
 			const url = new URL(req.url);
 
@@ -165,7 +193,7 @@ async function main(): Promise<void> {
 				// otherwise a bare hostname (e.g. a Tailscale name) produces a
 				// portless URL. IPv6 literals keep their brackets.
 				const bare = host.replace(/:\d+$/, "");
-				const viteUrl = `http://${bare}:${config.webPort}`;
+				const viteUrl = `${tlsOpts ? "https" : "http"}://${bare}:${config.webPort}`;
 				return new Response(LANDING_HTML_TEMPLATE(viteUrl), {
 					headers: { "content-type": "text/html; charset=utf-8" },
 				});
@@ -187,7 +215,7 @@ async function main(): Promise<void> {
 		},
 	});
 
-	log.info(`listening on http://${server.hostname}:${server.port}`);
+	log.info(`listening on ${tlsOpts ? "https" : "http"}://${server.hostname}:${server.port}`);
 
 	// Background: prime the npm registry update check cache so the
 	// /api/version route returns a real answer on first call. Fire-and-

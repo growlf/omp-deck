@@ -258,18 +258,20 @@ function Step2Kb({
 			<div>
 				<h1 className="text-xl font-semibold text-ink">Knowledge base</h1>
 				<p className="mt-2 text-sm text-ink-2">
-				omp·deck's <code className="font-mono">/kb</code> view is a
-				plaintext-portable wiki the agent reads and writes. In the production container,
-				the default is your host's <code className="font-mono">./kb</code> — bind-mounted
-				into the container, so the agent and you share the same markdown. In the dev container,
-				a copy is seeded under <code className="font-mono">./.deck-dev/kb</code> instead.
-				Set one up now and the agent has somewhere to put long-term memory.
+					mp·deck's <code className="font-mono">/kb</code> view is a
+					plaintext-portable wiki the agent reads and writes. In the production container,
+					the default is your host's <code className="font-mono">./kb</code> — bind-mounted
+					into the container, so the agent and you share the same markdown. In the dev container,
+					the same host KB is mounted read-only — nothing is seeded, and starter files are
+					only written to your real <code className="font-mono">./kb</code>.
+					Set one up now and the agent has somewhere to put long-term memory.
 				</p>
 			</div>
 
 			<div className="rounded border border-line bg-paper-2 p-4">
 				<div className="meta mb-1.5 text-ink-3">Location</div>
-				{editing ? (
+			{state.kbWritable ? (
+				editing ? (
 					<input
 						type="text"
 						value={pathValue}
@@ -290,17 +292,27 @@ function Step2Kb({
 							Change…
 						</button>
 					</div>
-				)}
-				<div className="mt-2 text-2xs text-ink-3">
-					{alreadyExists && !pathChanged
-						? "Already exists — scaffold will add starter files only if missing."
-						: "Will be created with a README and system/ stubs the agent reads at session start."}
-					{pathChanged ? (
-						<span className="ml-1 text-warn">
-							Path differs from server's resolved root; takes full effect after deck restart.
-						</span>
-					) : null}
+				)
+			) : (
+				<div className="flex items-center justify-between gap-2">
+					<div className="break-all font-mono text-sm text-ink">{state.kbRoot}</div>
+					<span className="shrink-0 text-2xs uppercase tracking-meta text-warn">read-only</span>
 				</div>
+			)}
+			<div className="mt-2 text-2xs text-ink-3">
+				{!state.kbWritable ? (
+					<span className="text-warn">Read-only mount — the KB at this path is mounted into the container read-only.</span>
+				) : alreadyExists && !pathChanged ? (
+					"Already exists — scaffold will add starter files only if missing."
+				) : (
+					"Will be created with a README and system/ stubs the agent reads at session start."
+				)}
+				{state.kbWritable && pathChanged ? (
+					<span className="ml-1 text-warn">
+						Path differs from server's resolved root; takes full effect after deck restart.
+					</span>
+				) : null}
+			</div>
 			</div>
 
 			{error ? (
@@ -318,20 +330,20 @@ function Step2Kb({
 					Skip this step
 				</button>
 				<div className="flex items-center gap-2">
-					{seeded || alreadyExists ? (
-						<span className="flex items-center gap-1 text-xs text-success">
-							<CheckCircle2 className="h-4 w-4" /> Ready
-						</span>
-					) : null}
-					{seeded || alreadyExists ? (
-						<Button onClick={onNext}>
-							Continue <ChevronRight className="ml-1 h-4 w-4" />
-						</Button>
-					) : (
-						<Button onClick={() => void scaffold()} disabled={busy}>
-							{busy ? "Scaffolding…" : "Create knowledge base"}
-						</Button>
-					)}
+				{!state.kbWritable || seeded || alreadyExists ? (
+					<span className="flex items-center gap-1 text-xs text-success">
+						<CheckCircle2 className="h-4 w-4" /> Ready
+					</span>
+				) : null}
+				{!state.kbWritable || seeded || alreadyExists ? (
+					<Button onClick={onNext}>
+						Continue <ChevronRight className="ml-1 h-4 w-4" />
+					</Button>
+				) : (
+					<Button onClick={() => void scaffold()} disabled={busy}>
+						{busy ? "Scaffolding…" : "Create knowledge base"}
+					</Button>
+				)}
 				</div>
 			</div>
 		</div>
