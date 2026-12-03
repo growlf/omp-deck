@@ -48,6 +48,15 @@ services:
       # (one .md per file in ~/.omp/agent/commands). RW in prod so the deck
       # can re-read it; RO in dev. Default ./agent/commands.
       - ${OMP_DECK_COMMANDS_HOST:-./agent/commands}:/home/bun/.omp/agent/commands
+      # Sessions + blobs — the REAL ~/.omp/agent/sessions and ~/.omp/agent/blobs
+      # the SDK resolves via getDefaultAgentDir(). Without these the deck lists
+      # zero sessions even though the host has a full session tree (10396 files).
+      # RW in prod: the deck must read existing .jsonl files and write new ones
+      # (fresh sessions, resume, compact). Blobs carry the images sessions
+      # render. Dev stays unmounted — dev runs isolated sessions in the
+      # container layer and never touches the host tree.
+      - ${OMP_DECK_SESSIONS_HOST:-./agent/sessions}:/home/bun/.omp/agent/sessions
+      - ${OMP_DECK_BLOBS_HOST:-./agent/blobs}:/home/bun/.omp/agent/blobs
       # Provider credentials. The SDK reads ~/.omp/agent/agent.db for
       # provider auth (resolved via PI_CODING_AGENT_DIR or the default
       # ~/.omp/agent); mount it RW so the deck can re-validate sessions.
