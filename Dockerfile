@@ -57,6 +57,15 @@ ENV OMP_DECK_WEB_DIST="" \
 #   docker run --rm -v <volume>:/d alpine chown -R 1000:1000 /d
 # (repeat for the host-mounted OMP_DECK_DATA / OMP_DECK_AGENT_HOST dirs; match
 # the uid your host user runs with or map it with a bind-mount owner override).
+# Python toolchain for host-project scripts that run in this container
+# (e.g. ~/Documents/Thoughts/thoughts.py). Kept thin on purpose: stdlib-only,
+# no third-party packages baked into the image — venvs live under the
+# bind-mounted documents tree, not in the image. aspell + its en_US dictionary
+# back the pre-save spellcheck pass (subprocess: `aspell pipe --lang=en_US`).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-venv aspell aspell-en \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN mkdir -p /data/omp-deck /data/omp-agent \
     && chown -R 1000:1000 /data/omp-deck /data/omp-agent \
     && mkdir -p /home/bun/.omp/agent \
