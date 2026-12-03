@@ -8,6 +8,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # Absolute host path the marketplace registry carries in its catalogPath/
+        # installPath fields — the image symlinks this to the plugins mount so
+        # the SDK's verbatim paths resolve inside the container. Never baked.
+        HOST_HOME: "${OMP_DECK_HOST_HOME:-/root}"
     image: omp-deck:latest
     restart: unless-stopped
     # Host networking — the container shares the host's network namespace so
@@ -75,6 +80,14 @@ services:
       # absolute path. The container mounts the file at that same absolute
       # path (the SDK never falls back to ~/.omp/agent). Read-only.
       - ${OMP_DECK_EXTENSION_HOST:-./agent/omp-native.js}:${OMP_DECK_EXTENSION_CONTAINER_PATH:-/home/bun/.omp/agent/omp-native.js}:ro
+      # Installed plugins + marketplace cache — ~/.omp/plugins (absolute host path
+      # via OMP_DECK_PLUGINS_HOST). RW so the deck can install/uninstall.
+      - ${OMP_DECK_PLUGINS_HOST:-./plugins}:/home/bun/.omp/plugins
+      # Marketplace registry — ~/.omp/marketplaces.json (absolute host path).
+      # RW so the deck can add/remove marketplaces; git must be in the image
+      # (see Dockerfile) for the add flow to work.
+      - ${OMP_DECK_MARKETPLACES_HOST:-./plugins/marketplaces.json}:/home/bun/.omp/marketplaces.json
+
 
       - ${OMP_DECK_KB_HOST:-./kb}:/home/bun/kb
       - ${OMP_DECK_DATA:-./data}:/data/omp-deck

@@ -63,13 +63,21 @@ ENV OMP_DECK_WEB_DIST="" \
 # bind-mounted documents tree, not in the image. aspell + its en_US dictionary
 # back the pre-save spellcheck pass (subprocess: `aspell pipe --lang=en_US`).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-venv aspell aspell-en \
+    && apt-get install -y --no-install-recommends python3 python3-venv aspell aspell-en git \
     && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /data/omp-deck /data/omp-agent \
     && chown -R 1000:1000 /data/omp-deck /data/omp-agent \
     && mkdir -p /home/bun/.omp/agent \
     && chown -R 1000:1000 /home/bun/.omp
+# The marketplace registry on the host carries ABSOLUTE paths in its
+# catalogPath/installPath fields and the SDK reads them verbatim. Bind the
+# plugins dir at the SDK-resolved path (/home/bun/.omp/plugins — compose) and
+# make the host absolute path resolve inside the container via this symlink,
+# so the catalog loads. HOST_HOME is a build arg (never a baked user).
+ARG HOST_HOME=/root
+RUN mkdir -p "${HOST_HOME}/.omp" \
+    && ln -s /home/bun/.omp/plugins "${HOST_HOME}/.omp/plugins"
 USER 1000:1000
 
 WORKDIR /app

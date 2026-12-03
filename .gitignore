@@ -43,8 +43,9 @@ server.out.log
 .env.*
 !.env.example
 
-# Dev-process screenshot scratch dir (the curated set lives in docs/screenshots/)
+# Dev-process screenshot scratch dirs (the curated set lives in docs/screenshots/)
 /screenshots
+/shots/
 
 # TypeScript incremental build cache
 *.tsbuildinfo

@@ -30,6 +30,11 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.dev
+      args:
+        # Absolute host path the marketplace registry carries in its catalogPath/
+        # installPath fields — the image symlinks this to the plugins mount so
+        # the SDK's verbatim paths resolve inside the container. Never baked.
+        HOST_HOME: "${OMP_DECK_HOST_HOME:-/root}"
     # Loopback always; LAN + NetBird published when the two .env vars are
     # set (same vars as the prod compose). NO network_mode (host networking) —
     # the host publish is what isolates it from the LAN by default. The base
@@ -116,6 +121,11 @@ services:
       # absolute path. The container mounts the file at that same absolute
       # path (the SDK never falls back to ~/.omp/agent). Read-only.
       - ${OMP_DECK_EXTENSION_HOST:-./agent/omp-native.js}:${OMP_DECK_EXTENSION_CONTAINER_PATH:-/home/bun/.omp/agent/omp-native.js}:ro
+      # Installed plugins + marketplace cache — read-only in dev (state parity,
+      # no install/uninstall in dev).
+      - ${OMP_DECK_PLUGINS_HOST:-./plugins}:/home/bun/.omp/plugins:ro
+      - ${OMP_DECK_MARKETPLACES_HOST:-./plugins/marketplaces.json}:/home/bun/.omp/marketplaces.json:ro
+
       # Dev-owned workspace — the agent operates here, isolated from prod's
       # ./workspace (prod still mounts the real one; dev never touches it).
       - ./.deck-dev/workspace:/workspace
