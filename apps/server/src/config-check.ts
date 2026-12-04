@@ -6,7 +6,7 @@
  * Settings "Run configuration check" button (advisory re-trigger).
  */
 import { existsSync, readdirSync, statSync, accessSync, constants } from "node:fs";
-import * as os from "node:os";
+import { resolveSdkAgentDir } from "./sdk-agent-dir.ts";
 import * as path from "node:path";
 import type { Config } from "./config.ts";
 import { getPluginsCacheDir } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
@@ -256,7 +256,7 @@ export async function runConfigCheck(config: Config): Promise<ConfigCheckResult>
 
 	// ── Skills ──────────────────────────────────────────────────────────────
 	const skillRoots = [
-		path.join(os.homedir(), ".omp", "agent", "skills"),
+		path.join(resolveSdkAgentDir(), "skills"),
 		path.join(config.defaultCwd, ".omp", "skills"),
 		getPluginsCacheDir(),
 	];

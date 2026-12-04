@@ -35,31 +35,26 @@ The same directory holds:
 
 Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
 
-**Prod** — `docker compose up -d --build` from the repo root. Loopback-only,
-no auth layer in the image (front with Tailscale/SSH tunnel):
+**Prod** — `docker compose up -d --build` from the repo root. Runs host networking — no `ports:` section; the server binds OMP_DECK_HOST directly to host interfaces (prod sets `0.0.0.0`):
 
-- Ports: `127.0.0.1:8788:8788` (server) + `127.0.0.1:5173:5173` (Vite).
-- Host-side binds (defaults): `./kb` → `/home/bun/kb` · `./data` →
-  `/data/omp-deck` · `./agent` → `/data/omp-agent` · `./workspace` →
-  `/workspace`.
+- Ports: `8788` (server) + `5173` (Vite) — served on the host's interfaces, not published.
+- Host-side binds (defaults): `./kb` → `/home/bun/kb` · `./data` → `/data/omp-deck` · `./skills` → `/home/bun/.omp/agent/skills` · `./agent/{agents,commands,sessions,blobs,skills}` → the SDK's `~/.omp/agent/*` dirs · `./workspace` → `/workspace` · `./Projects` → `/home/bun/Projects` (read-only).
 - Key env: `OMP_DECK_HOST=0.0.0.0` (in-container), `OMP_DECK_PORT=8788`,
   `OMP_DECK_WEB_PORT=5173`, `OMP_DECK_WEB_DIST=""` (explicit empty is authoritative — no
   fallback to cwd-relative layouts; the server serves no static dist and Vite owns the
-  web half), `OMP_DECK_DEFAULT_CWD=/workspace`,
-  `OMP_DECK_KB_ROOT=/home/bun/kb`, `OMP_AGENT_DIR=/data/omp-agent`,
+  web half), `OMP_DECK_KB_ROOT=/home/bun/kb`,
   `OMP_DECK_DATA_DIR=/data/omp-deck`, `OMP_DECK_DB_PATH=/data/omp-deck/deck.db`,
   `NODE_ENV=production`, `LOG_LEVEL=info`.
-- Web served by Vite: `http://127.0.0.1:5173`.
+- Web served by Vite: `http://127.0.0.1:5173`. No auth in the image — front it with Tailscale/SSH tunnel or set `OMP_DECK_HOST=127.0.0.1`.
 
-**Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). Loopback-only, no host networking; plain HTTP by default — HTTPS when dev certs exist under `apps/web/ssl/` (`ca`/`server`/`server-key.pem`), in which case Vite serves HTTPS:
+**Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). Runs host networking — no `ports:` section; dev sets `OMP_DECK_HOST=127.0.0.1` so the server binds the host loopback only; plain HTTP by default — HTTPS when dev certs exist under `apps/web/ssl/` (`ca`/`server`/`server-key.pem`), in which case Vite serves HTTPS:
 
-- Ports: `127.0.0.1:8789:8789` (server) + `127.0.0.1:5174:5174` (Vite).
-- Copies under `./.deck-dev/` (`kb`, `data`, `agent`) — seeded once from prod
-  on first launch, never overwritten.
+- Ports: `8789` (server) + `5174` (Vite) — served on the host loopback, not published.
+- Data/agent/workspace live under `./.deck-dev/` — dev-owned, never prod's live data. `agent.db` (+ WAL/shm) seeded once by the launcher from the prod store on first boot, never re-seeded. The real `./kb`, `./skills`, `./agent/{agents,commands}` bind-mount READ-ONLY; dev workspace is `./.deck-dev/workspace`.
 - Web served by Vite: `http://127.0.0.1:5174`. Stop via the launcher.
 
 **`.env` story.** Two layers, different files:
-- The repo-root `.env` (gitignored) is the compose-level override — `docker compose` interpolates it against the worktree's `docker-compose.yml`. `.env.example` (committed) documents what it can carry: the host-level bind-mount vars (`OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_AGENT_HOST` / `OMP_DECK_WORKSPACE`), not the container-side runtime `OMP_DECK_*` values (those live in the compose file).
+- The repo-root `.env` (gitignored) is the compose-level override — `docker compose` interpolates it against the worktree's `docker-compose.yml`. `.env.example` (committed) documents what it can carry: the host-level bind-mount vars (`OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_PROJECTS_BASE_DIR` / `OMP_DECK_WORKSPACE` / `OMP_DECK_SKILLS_HOST` / `OMP_DECK_AGENTS_HOST` / `OMP_DECK_COMMANDS_HOST` / `OMP_DECK_SESSIONS_HOST` / `OMP_DECK_BLOBS_HOST` / `OMP_DECK_SKILLS_DIR_HOST`), not the container-side runtime `OMP_DECK_*` values (those live in the compose file).
 - Settings → Env UI writes the deck-managed `.env` inside the data dir (`<dataDir>/.env`, e.g. `./data/.env` on the host in the container) — the deck's own runtime layer, not the compose `.env`. It carries the `OMP_DECK_*` runtime overrides and takes effect after the server restarts, once any process-env override is removed.
 
 ## Variable reference
@@ -68,7 +63,7 @@ no auth layer in the image (front with Tailscale/SSH tunnel):
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_HOST` | `127.0.0.1` | yes | Bind host. Loopback by default — never `0.0.0.0` without an auth layer. In the shipped containers it is `0.0.0.0` (in-namespace bind; the host publishes loopback via the port mapping). |
+| `OMP_DECK_HOST` | `127.0.0.1` | yes | Bind host. Dev sets `127.0.0.1`. Prod sets `0.0.0.0` (every interface) — never bind a public interface without an auth layer (front it with a proxy/tunnel). |
 | `OMP_DECK_PORT` | `8788` | yes | HTTP + WebSocket port. Prod `8788`; dev `8789`. |
 | `OMP_DECK_WEB_PORT` | `5173` | yes | Vite server port — serves the web in prod (`5173`) and dev (`5174`). Proxies `/api` and `/ws` to `OMP_DECK_PORT`. |
 | `OMP_DECK_API_BASE` | derived | no | Loopback URL standalone bridge processes use. Derived from host+port when unset. |
@@ -86,7 +81,6 @@ Values set in the launching shell override the managed `.env`, so Settings → W
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_AGENT_DIR` | `~/.omp/agent` | yes | Used for the persisted-session count in the onboarding check only. The SDK and the deck's sessions always live under `~/.omp/agent` (or `PI_CODING_AGENT_DIR`) — OMP_AGENT_DIR is not consumed by the SDK path yet (wiring pending). |
 | `OMP_MODEL` | SDK default | next session | Default model id (e.g. `llama.cpp/inkling-2-mini`). Not consumed by the SDK path yet (wiring pending) — the SDK uses the default model from `~/.omp/agent/config.yml`. The model picker in the chat header overrides per-session. |
 | `PI_NO_TITLE` | _(unset)_ | next session | Set truthy to disable SDK auto-title generation. |
 

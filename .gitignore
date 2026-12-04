@@ -87,3 +87,11 @@ apps/web/ssl/
 
 # Git worktrees — all dev work lives in gitignored .wt/* worktrees, never the primary checkout
 .wt/*
+
+# Host trees bound into the container (never committed)
+/skills/
+/plugins/
+/Projects/
+/Documents/
+/Downloads/
+/Pictures/

@@ -8,7 +8,6 @@ export interface Config {
 	webPort: number;
 	defaultCwd: string;
 	extraWorkspaces: string[];
-	agentDir?: string;
 	webDist?: string;
 	devMode: boolean;
 	/** Ms a session may sit without WS subscribers before the reaper disposes it. 0 disables. */
@@ -86,7 +85,6 @@ export function loadConfig(): Config {
 	const home = os.homedir();
 	const defaultCwd = process.env.OMP_DECK_DEFAULT_CWD?.trim() || home;
 	const extra = splitList(process.env.OMP_DECK_WORKSPACES);
-	const agentDir = process.env.OMP_AGENT_DIR?.trim() || undefined;
 	const webDist = resolveWebDist();
 
 	const dbPath = path.resolve(
@@ -101,7 +99,6 @@ export function loadConfig(): Config {
 		webPort: parseInt10(process.env.OMP_DECK_WEB_PORT, 5173),
 		defaultCwd: path.resolve(defaultCwd),
 		extraWorkspaces: extra.map((p) => path.resolve(p)),
-		agentDir,
 		webDist,
 		devMode: process.env.NODE_ENV !== "production",
 		// 5 minutes default. Set to 0 to disable reaping (kernels live until SIGINT).

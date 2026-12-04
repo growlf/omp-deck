@@ -357,8 +357,11 @@ export function CapabilitiesView() {
 				} else {
 					await skillsApi.update(editingId!, {
 						name: slug,
-						description: input.description?.trim() || undefined,
-						model: input.model?.trim() || undefined,
+						// Edit mode sends the raw trimmed value (even empty) so the
+						// server deletes the key instead of leaving the old value —
+						// an empty field must mean "clear", not "keep".
+						description: input.description?.trim() ?? "",
+						model: input.model?.trim() ?? "",
 						body: input.body?.trim() || undefined,
 					});
 				}
@@ -375,10 +378,13 @@ export function CapabilitiesView() {
 				} else {
 					await agentsApi.update(editingId!, {
 						name: slug,
-						description: input.description?.trim() || undefined,
-						tools: input.tools && input.tools.length > 0 ? input.tools : undefined,
-						model: input.model?.trim() || undefined,
-						thinkingLevel: input.thinkingLevel?.trim() || undefined,
+						// Edit mode sends the raw trimmed value (even empty) so the
+						// server deletes the key instead of leaving the old value —
+						// an empty field must mean "clear", not "keep".
+						description: input.description?.trim() ?? "",
+						tools: input.tools ?? [],
+						model: input.model?.trim() ?? "",
+						thinkingLevel: input.thinkingLevel?.trim() ?? "",
 						body: input.body?.trim() || undefined,
 					});
 				}
@@ -608,6 +614,7 @@ export function CapabilitiesView() {
 
 		{/* Create/edit modal */}
 		<CapabilityFormModal
+			key={`${formKind}-${formMode}-${editingId ?? "new"}`}
 			open={formOpen}
 			kind={formKind}
 			mode={formMode}

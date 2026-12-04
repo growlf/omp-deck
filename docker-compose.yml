@@ -1,7 +1,9 @@
 # omp-deck — host networking. The container shares the host's network namespace
 # so it can reach the host's loopback (127.0.0.1:8787 — the vLLM/billion-context
-# proxy serving the model). Ports publish on the host directly; the server
-# binds 0.0.0.0 — front it with auth if you expose it beyond the LAN/NetBird.
+# proxy serving the model). No ports: section — the server binds directly to
+# the host's interfaces (default OMP_DECK_HOST=0.0.0.0, override via .env) and
+# the web half serves on 5173. There is no built-in auth: front it with a
+# proxy/authenticator if you expose it beyond loopback (e.g. NetBird).
 
 services:
   omp-deck:
@@ -12,18 +14,20 @@ services:
         # Absolute host path the marketplace registry carries in its catalogPath/
         # installPath fields — the image symlinks this to the plugins mount so
         # the SDK's verbatim paths resolve inside the container. Never baked.
-        HOST_HOME: "${OMP_DECK_HOST_HOME:-/root}"
+        HOST_HOME: "${OMP_DECK_HOST_HOME:-/home/bun}"
     image: omp-deck:latest
     restart: unless-stopped
     # Host networking — the container shares the host's network namespace so
     # it can reach the host's loopback (127.0.0.1:8787 — the billion-context
     # proxy serving your Inkling-2-Mini vLLM model). ports are not published;
-    # the server binds directly to host interfaces (OMP_DECK_HOST=0.0.0.0).
-    # The web half is served by Vite on 5173; the server API owns 8788.
+    # the server binds directly to host interfaces (default
+    # OMP_DECK_HOST=0.0.0.0). The web half is served by Vite on 5173; the server API owns 8788.
     network_mode: host
     environment:
       # Host networking — the container binds to host interfaces directly.
-      OMP_DECK_HOST: "0.0.0.0"
+      # Overridable via .env (compose-level) — default publishes on every
+      # interface; set OMP_DECK_HOST=127.0.0.1 in .env for loopback-only.
+      OMP_DECK_HOST: "${OMP_DECK_HOST:-0.0.0.0}"
       OMP_DECK_PORT: "8788"
       OMP_DECK_WEB_PORT: "5173"
       # Empty → the server serves no prebuilt bundle; Vite owns the web half.
@@ -31,8 +35,6 @@ services:
       # Knowledge-base root resolved by the server (defaults to ~/kb →
       # /home/bun/kb in-container).
       OMP_DECK_KB_ROOT: "/home/bun/kb"
-      # Persisted omp session JSONLs + auth db live here.
-      OMP_AGENT_DIR: "/data/omp-agent"
       OMP_DECK_DATA_DIR: "/data/omp-deck"
       OMP_DECK_DB_PATH: "/data/omp-deck/deck.db"
       NODE_ENV: "production"
@@ -91,7 +93,6 @@ services:
 
       - ${OMP_DECK_KB_HOST:-./kb}:/home/bun/kb
       - ${OMP_DECK_DATA:-./data}:/data/omp-deck
-      - ${OMP_DECK_AGENT_HOST:-./agent}:/data/omp-agent
       # Self-signed TLS certs (gitignored, never baked into the image) — the
       # server and Vite both read these to serve https. Mount read-only; no
       # cert material rides the build context.
@@ -99,24 +100,25 @@ services:
       # Mount the workspace the agent should operate in. Edit this for your box.
       - ${OMP_DECK_WORKSPACE:-./workspace}:/workspace
       # Projects tree — the picker (Settings → Workspaces) browses /home/bun/Projects
-      # to pin individual projects. Default ./Projects. RW like the workspace mount.
-      - ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}:/home/bun/Projects
+      # to pin individual projects. Default ./Projects. Read-only: the picker
+      # only reads it.
+      - ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}:/home/bun/Projects:ro
       # Optional browse trees — Documents / Downloads / Pictures, each at
-      # /home/bun/<name>. RW: the agent needs write access like the workspace
-      # mount. Defaults are the repo-root placeholders (empty); set the env
-      # vars in .env to your real host paths.
-      - ${OMP_DECK_DOCS_HOST:-./Documents}:/home/bun/Documents
-      - ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}:/home/bun/Downloads
-      - ${OMP_DECK_PICTURES_HOST:-./Pictures}:/home/bun/Pictures
+      # /home/bun/<name>. Read-only: the picker only reads them. Defaults are
+      # the repo-root placeholders (empty); set the env vars in .env to your
+      # real host paths.
+      - ${OMP_DECK_DOCS_HOST:-./Documents}:/home/bun/Documents:ro
+      - ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}:/home/bun/Downloads:ro
+      - ${OMP_DECK_PICTURES_HOST:-./Pictures}:/home/bun/Pictures:ro
     # Send SIGTERM to the Bun process directly; it cleans up bridge + bun.serve.
     stop_signal: SIGTERM
     stop_grace_period: 10s
     healthcheck:
-      # Node one-liner (no curl/wget in the image): exit 0 only if BOTH the
+      # Bun one-liner (the image ships no node/curl): exit 0 only if BOTH the
       # API (8788) and the Vite web (5173) answer ok. Both are HTTPS with a
       # self-signed CA (apps/web/ssl/) — rejectUnauthorized is disabled so the
       # health probe checks the response, not the chain.
-      test: ["CMD", "node", "-e", "process.env.NODE_TLS_REJECT_UNAUTHORIZED='0';Promise.all([fetch('https://127.0.0.1:8788/api/health').then(r=>r.ok),fetch('https://127.0.0.1:5173/').then(r=>r.ok)]).then(([a,b])=>process.exit(a&&b?0:1)).catch(()=>process.exit(1))"]
+      test: ["CMD", "bun", "-e", "process.env.NODE_TLS_REJECT_UNAUTHORIZED='0';Promise.all([fetch('https://127.0.0.1:8788/api/health').then(r=>r.ok),fetch('https://127.0.0.1:5173/').then(r=>r.ok)]).then(([a,b])=>process.exit(a&&b?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

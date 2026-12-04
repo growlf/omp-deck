@@ -2,12 +2,15 @@
  * Configuration check — advisory, read-only screen. Validates the deck's
  * existing settings (KB, providers, start.md, skills) and shows per-item
  * status with remedy hints. Per-row decisions ("Accept" / "Review") are
- * in-memory acknowledgements only; nothing is written back, and no
- * onboarding state is mutated.
+ * in-memory acknowledgements only; nothing is written back except the
+ * onboarding-complete flag below.
  *
  * Routed from the first-run gate when `configExists` is true (i.e. the
  * deck is already configured out-of-band but the onboarding flag was
  * never written), and from Settings via "Run configuration check".
+ * Whichever button the user takes to leave the screen, the onboarding
+ * flag is written (skipped: true) — otherwise the gate would trap them
+ * on every load.
  */
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -16,6 +19,7 @@ import { AlertTriangle, CheckCircle2, Circle, Loader2, RefreshCw, ShieldCheck, X
 import type { ConfigCheckItem, ConfigCheckResult } from "@omp-deck/protocol";
 
 import { configCheckApi } from "@/lib/config-check-api";
+import { onboardingApi } from "@/lib/onboarding-api";
 import { cn } from "@/lib/utils";
 
 function StatusBadge({ status }: { status: ConfigCheckItem["status"] }) {
@@ -47,6 +51,8 @@ export function ConfigCheckView() {
 	const [error, setError] = useState<string | null>(null);
 	const [accepted, setAccepted] = useState<Record<string, boolean>>({});
 	const [reviewing, setReviewing] = useState<Record<string, boolean>>({});
+	const [completing, setCompleting] = useState(false);
+	const [completeError, setCompleteError] = useState<string | null>(null);
 
 	async function load(): Promise<void> {
 		setLoading(true);
@@ -71,6 +77,24 @@ export function ConfigCheckView() {
 	function toggleReview(id: string): void {
 		setReviewing((prev) => ({ ...prev, [id]: !prev[id] }));
 		setAccepted((prev) => ({ ...prev, [id]: false }));
+	}
+
+	// Leave the screen with the flag written — the gate routes configured
+	// decks here once, and without this the same screen would trap the
+	// user on every load. `skipped: true` records that the wizard was
+	// bypassed by the first-run gate; it matches OnboardingView's skip.
+	async function finishAndExit(): Promise<void> {
+		if (completing) return;
+		setCompleting(true);
+		setCompleteError(null);
+		try {
+			await onboardingApi.complete(true);
+			localStorage.setItem("omp-deck:onboarding-skip-toast-pending", "1");
+			navigate("/");
+		} catch (err) {
+			setCompleteError(err instanceof Error ? err.message : String(err));
+			setCompleting(false);
+		}
 	}
 
 	if (loading && !result) {
@@ -132,8 +156,9 @@ export function ConfigCheckView() {
 					</button>
 					<button
 						type="button"
-						onClick={() => navigate("/")}
-						className="flex items-center gap-1 text-xs text-ink-3 hover:text-ink"
+						onClick={() => void finishAndExit()}
+						disabled={completing}
+						className="flex items-center gap-1 text-xs text-ink-3 hover:text-ink disabled:opacity-50"
 					>
 						<X className="h-3.5 w-3.5" /> Close
 					</button>
@@ -211,8 +236,8 @@ export function ConfigCheckView() {
 						</p>
 						<button
 							type="button"
-							onClick={() => navigate("/")}
-							disabled={items.some((i) => i.status !== "ok" && !accepted[i.id] && !reviewing[i.id])}
+							onClick={() => void finishAndExit()}
+							disabled={completing || items.some((i) => i.status !== "ok" && !accepted[i.id] && !reviewing[i.id])}
 							className="rounded bg-ink px-4 py-2 text-xs font-medium text-paper disabled:opacity-40"
 						>
 							Continue

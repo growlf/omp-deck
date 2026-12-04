@@ -47,7 +47,7 @@ file and hot-applies the change without a restart):
 
 ```sh
 # dev container: echo 'OMP_DECK_AUTO_START=/start' >> ./.deck-dev/data/.env
-# prod: ./data/.env (compose default; override OMP_DECK_DATA for the host path; npm flow ~/.omp-deck/.env)
+# prod: ./data/.env (compose default; override OMP_DECK_DATA for the host path; npm flow ~/.config/omp-deck/.env (override OMP_DECK_DATA_DIR))
 OMP_DECK_AUTO_START=/start
 ```
 

@@ -11,8 +11,13 @@ export function buildConfigCheckRouter(config: Config): Hono {
 	const app = new Hono();
 
 	app.get("/", async (c) => {
-		const result = await runConfigCheck(config);
-		return c.json(result);
+		try {
+			const result = await runConfigCheck(config);
+			return c.json(result);
+		} catch (err) {
+			console.error("[config-check] failed:", err);
+			return c.json({ error: String(err) }, 500);
+		}
 	});
 
 	return app;

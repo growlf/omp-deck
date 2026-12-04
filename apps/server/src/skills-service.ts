@@ -241,7 +241,16 @@ export class SkillsService {
 		if (!resolved.startsWith(path.resolve(root) + path.sep)) {
 			throw Object.assign(new Error("skill is outside the deck-managed native skills directory"), { status: 400 });
 		}
-		const raw = await readFile(resolved, "utf8");
+		const skillDir = path.dirname(resolved);
+		if (path.basename(resolved) !== "SKILL.md" || path.dirname(skillDir) !== path.resolve(root)) {
+			throw Object.assign(new Error("skill file must be <root>/<dir>/SKILL.md"), { status: 400 });
+		}
+		let raw: string;
+		try {
+			raw = await readFile(resolved, "utf8");
+		} catch {
+			throw Object.assign(new Error("skill not found"), { status: 404 });
+		}
 		const { frontmatter } = splitSkillFrontmatter(raw);
 		const current = mergeSkillFrontmatter(frontmatter, path.basename(path.dirname(resolved)));
 		const next: SkillFrontmatter = { ...current };
@@ -253,8 +262,15 @@ export class SkillsService {
 			if (patch.model?.trim()) next.model = patch.model.trim();
 			else delete next.model;
 		}
-		if (patch.name !== undefined && patch.name?.trim() && isValidSkillSlug(patch.name.trim())) {
-			next.name = patch.name.trim();
+		if (patch.name !== undefined) {
+			const namePatch = patch.name.trim();
+			if (!namePatch) {
+				throw Object.assign(new Error("skill name cannot be empty"), { status: 400 });
+			}
+			if (!isValidSkillSlug(namePatch)) {
+				throw Object.assign(new Error(`invalid skill name "${namePatch}"`), { status: 400 });
+			}
+			next.name = namePatch;
 		}
 		const nextBody = (patch.body !== undefined ? patch.body : stripFrontmatter(raw)).trim();
 		if (!nextBody && !next.description?.trim()) {
@@ -275,8 +291,8 @@ export class SkillsService {
 			throw Object.assign(new Error("skill is outside the deck-managed native skills directory"), { status: 400 });
 		}
 		const skillDir = path.dirname(resolved);
-		if (path.resolve(skillDir) === path.resolve(root)) {
-			throw Object.assign(new Error("refusing to delete the native skills root"), { status: 400 });
+		if (path.basename(resolved) !== "SKILL.md" || path.dirname(skillDir) !== path.resolve(root)) {
+			throw Object.assign(new Error("skill file must be <root>/<dir>/SKILL.md"), { status: 400 });
 		}
 		await rm(skillDir, { recursive: true, force: true });
 	}

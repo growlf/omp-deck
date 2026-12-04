@@ -315,14 +315,20 @@ function scheduleRestart(server: Server<ConnectionData>): RestartServerResponse 
 	return { ok: true, message: "Restart scheduled" };
 }
 
-const LANDING_HTML_TEMPLATE = (viteUrl: string) => `<!doctype html>
+const escapeHtml = (s: string) =>
+	s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+const LANDING_HTML_TEMPLATE = (viteUrl: string) => {
+	const safeUrl = escapeHtml(viteUrl);
+	return `<!doctype html>
 <html><head><meta charset="utf-8"><title>omp-deck server</title>
 <style>body{font-family:system-ui;max-width:48em;margin:4em auto;padding:0 1em;color:#e6edf3;background:#0d1117}code{background:#161b22;padding:.1em .4em;border-radius:.3em}a{color:#58a6ff}</style>
 </head><body>
 <h1>omp-deck server</h1>
-<p>Backend is running. The browser UI is served by the <code>@omp-deck/web</code> Vite dev server: <a href="${viteUrl}">${viteUrl}</a>.</p>
+<p>Backend is running. The browser UI is served by the <code>@omp-deck/web</code> Vite dev server: <a href="${safeUrl}">${safeUrl}</a>.</p>
 <p>API base: <code>/api</code> &nbsp;&nbsp; WebSocket: <code>/ws</code></p>
 </body></html>`;
+};
 
 main().catch((err) => {
 	log.error(`fatal`, err);

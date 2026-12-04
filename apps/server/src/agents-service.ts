@@ -28,7 +28,7 @@ import { logger } from "./log.ts";
 const log = logger("agents");
 
 /** The SDK's agent tree — skills and agents both live under it. Never the
- *  docker-side hold (OMP_AGENT_DIR); that is the onboarding probe only. */
+ *  deck's docker-side hold. */
 export function resolveAgentDirRoot(config: Config): string {
 	return resolveSdkAgentDir();
 }
@@ -215,26 +215,64 @@ export class AgentsService {
 		if (!resolved.startsWith(path.resolve(root) + path.sep)) {
 			throw Object.assign(new Error("agent is outside the deck-managed agents directory"), { status: 400 });
 		}
-		const raw = await readFile(resolved, "utf8");
+		let raw: string;
+		try {
+			raw = await readFile(resolved, "utf8");
+		} catch {
+			throw Object.assign(new Error("agent not found"), { status: 404 });
+		}
 		const { frontmatter } = splitFrontmatter(raw);
 		const stem = path.basename(resolved).replace(/\.md$/, "");
 		const current = normalizeFrontmatter(frontmatter, stem);
-		const next: AgentFrontmatter = {
-			...current,
-			...(patch.name?.trim() !== undefined ? { name: patch.name.trim() || current.name } : {}),
-			...(patch.description !== undefined ? (patch.description?.trim() ? { description: patch.description.trim() } : {}) : {}),
-			...(patch.tools !== undefined ? (patch.tools?.length ? { tools: patch.tools.filter(Boolean) } : {}) : {}),
-			...(patch.model !== undefined ? (patch.model?.trim() ? { model: patch.model.trim() } : {}) : {}),
-			...(patch.thinkingLevel !== undefined ? (patch.thinkingLevel?.trim() ? { thinkingLevel: patch.thinkingLevel.trim() } : {}) : {}),
-		};
+		const next: AgentFrontmatter = { ...current };
+		if (patch.name !== undefined) {
+			const namePatch = patch.name.trim();
+			if (!namePatch) {
+				throw Object.assign(new Error("agent name cannot be empty"), { status: 400 });
+			}
+			if (!isValidAgentSlug(namePatch)) {
+				throw Object.assign(
+					new Error(`invalid agent name "${namePatch}": must start with an alphanumeric and contain only [A-Za-z0-9._-], max 64 chars`),
+					{ status: 400 },
+				);
+			}
+			next.name = namePatch;
+		}
+		if (patch.description !== undefined) {
+			const trimmed = patch.description?.trim();
+			if (trimmed) next.description = trimmed;
+			else delete next.description;
+		}
+		if (patch.tools !== undefined) {
+			const filtered = patch.tools?.filter(Boolean) ?? [];
+			if (filtered.length) next.tools = filtered;
+			else delete next.tools;
+		}
+		if (patch.model !== undefined) {
+			const trimmed = patch.model?.trim();
+			if (trimmed) next.model = trimmed;
+			else delete next.model;
+		}
+		if (patch.thinkingLevel !== undefined) {
+			const trimmed = patch.thinkingLevel?.trim();
+			if (trimmed) next.thinkingLevel = trimmed;
+			else delete next.thinkingLevel;
+		}
 		const nextBody = (patch.body !== undefined ? patch.body : stripFrontmatter(raw)).trim();
 		if (!nextBody && !next.description?.trim()) {
 			throw Object.assign(new Error("agent needs either a description or a body"), { status: 400 });
 		}
-		// Keep the file basename stable; the frontmatter name may change freely.
-		const nextFilePath = patch.name?.trim() && isValidAgentSlug(patch.name.trim()) && patch.name.trim() !== stem
-			? path.join(root, `${patch.name.trim()}.md`)
+		// A valid, differently-named slug renames the file; never clobber an existing agent.
+		const trimmedName = patch.name?.trim();
+		const nextFilePath = trimmedName && trimmedName !== stem
+			? path.join(root, `${trimmedName}.md`)
 			: resolved;
+		if (nextFilePath !== resolved) {
+			const existing = await stat(nextFilePath).catch(() => null);
+			if (existing) {
+				throw Object.assign(new Error(`agent "${trimmedName}" already exists`), { status: 409 });
+			}
+		}
 		await writeFile(nextFilePath, buildAgentFile(next, nextBody), "utf8");
 		if (nextFilePath !== resolved) {
 			// Renaming an agent file touches the FS at delete+create; make sure
