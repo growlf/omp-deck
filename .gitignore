@@ -95,3 +95,11 @@ apps/web/ssl/
 /Documents/
 /Downloads/
 /Pictures/
+
+# Machine-local / local-only artifacts (session hygiene + curated plan/log)
+.aiyama
+.aiyama-session.json
+.githooks/
+.pi/
+PLAN.md
+SESSION-LOG.md
