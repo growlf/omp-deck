@@ -26,6 +26,7 @@ import type { RoutinesRunner } from "./routines-runner.ts";
 import type { BridgeSupervisor } from "./bridge-supervisor.ts";
 import type { MarketplaceService } from "./marketplace-service.ts";
 import type { SkillsService } from "./skills-service.ts";
+import type { AgentsService } from "./agents-service.ts";
 import type { KbService } from "./kb-service.ts";
 
 let workdir: string | null = null;
@@ -172,6 +173,7 @@ describe("draft route wiring", () => {
 			{} as BridgeSupervisor,
 			{} as MarketplaceService,
 			{} as SkillsService,
+			{} as AgentsService,
 			{} as KbService,
 		);
 	}

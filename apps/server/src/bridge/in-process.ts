@@ -128,13 +128,20 @@ export class InProcessAgentBridge implements AgentBridge {
 			// is installed via `setToolUIContext(...)` below.
 			hasUI: true,
 			// `opts.model` is a ModelRef ({provider,id}); the SDK's `model` option expects a
-			// fully-shaped Model — resolve via the registry when present.
+			// fully-shaped Model — resolve via the registry when present. When the caller
+			// does not pass one (the deck's common case: no model selection in the UI),
+			// resolve the first credentialed available model — the SDK only auto-adopts
+			// defaults after an OAuth login, so fresh sessions otherwise fail with
+			// "No model selected" at the prompt step.
 			...(opts.model
 				? (() => {
 						const m = modelRegistry.find(opts.model!.provider, opts.model!.id);
 						return m ? { model: m } : {};
 					})()
-				: {}),
+				: (() => {
+						const m = modelRegistry.getAvailable()[0];
+						return m ? { model: m } : {};
+					})()),
 		});
 
 		const session = result.session;

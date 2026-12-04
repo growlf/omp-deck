@@ -45,7 +45,7 @@ bash Start-OMP-Deck.sh          # Windows: double-click Start-OMP-Deck.cmd
 
 Open <http://127.0.0.1:5174> — web (Vite) on `127.0.0.1:5174`, API server on
 `127.0.0.1:8789`; the deck and its sessions run inside the dev container —
-kb/data/agent are copies seeded under `./.deck-dev/`, never prod's live data.
+data/agent/workspace are dev-owned under `./.deck-dev/` (never prod's live data); the real `./kb`, `./skills`, `./agent/{agents,commands}` are bind-mounted read-only.
 Pick a workspace, create a session, send a prompt.
 
 That's it.
@@ -53,10 +53,10 @@ That's it.
 ### Optional: custom data dir
 
 In the dev container, the deck writes its SQLite database (`deck.dev.db`),
-env file, and bridge state under `./.deck-dev/data/` — a copy of prod's data,
-never prod's live data. In prod (the default compose file), state lives under
-`./data/` (override via `OMP_DECK_DATA`); kb/data/agent are the prod bind-mounts
-(`./kb`, `./data`, `./agent` — override via `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_AGENT_HOST`).
+env file, and bridge state under `./.deck-dev/data/` — dev-owned, never
+prod's live data. In prod (the default compose file), state lives under
+`./data/` (override via `OMP_DECK_DATA`); key hosts are the prod bind-mounts
+(`./kb`, `./data`, `./skills`, the piecewise `./agent/{agents,commands,sessions,blobs,skills}`, `./workspace` — override via `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_SKILLS_HOST` / `OMP_DECK_AGENTS_HOST` / `OMP_DECK_COMMANDS_HOST` / `OMP_DECK_SESSIONS_HOST` / `OMP_DECK_BLOBS_HOST` / `OMP_DECK_SKILLS_DIR_HOST` / `OMP_DECK_WORKSPACE`).
 
 ---
 
@@ -134,8 +134,8 @@ If any of those fail, see [troubleshooting](#troubleshooting) below.
 
 ## Where state lives
 
-- **omp session/auth data**: the SDK's agent dir — `~/.omp/agent/` in the container (prod and dev), or `PI_CODING_AGENT_DIR`; **ephemeral per container recreation**. The host-side bind-mount `./agent` (prod, override `OMP_DECK_AGENT_HOST`) / `./.deck-dev/agent` (dev, seeded copy) is a docker-side hold passed as `OMP_AGENT_DIR` — consumed only by the persisted-session count in the onboarding probe, NOT by the SDK (the SDK resolves its own dir). npm flow keeps `~/.omp/agent/` (no OMP_AGENT_DIR override — that path is probe-only).
-- **Knowledge base**: `./kb/` (prod, override `OMP_DECK_KB_HOST`) bind-mounted at the container's KB root `/home/bun/kb`; the dev stack uses a copy under `./.deck-dev/kb/` (seeded once from prod's kb). The `/kb` view and the agent read/write the same markdown.
+- **omp session/auth data**: the SDK's agent dir — `~/.omp/agent/` in the container (prod and dev), or `PI_CODING_AGENT_DIR`; **ephemeral per container recreation**. The host-side bind-mounts under `./agent/{agents,commands,sessions,blobs,skills}` carry the deck's managed dirs only — the deck reads these live in prod; in dev they are bind-mounted read-only and the SDK's `~/.omp/agent/agent.db` + WAL live dev-owned under `./.deck-dev/agent/` (seeded once by the launcher). npm flow (global install) keeps `~/.omp/agent/` — nothing else.
+- **Knowledge base**: `./kb/` (prod, override `OMP_DECK_KB_HOST`) bind-mounted at the container's KB root `/home/bun/kb`; the dev stack mounts the same real `./kb/` READ-ONLY (the deck can't write into it). The `/kb` view and the agent read the same markdown (agent keeps its prod-side write access via the prod bind-mount).
 - **Deck kanban + routines + inbox**: prod `./data/deck.db` (override `OMP_DECK_DATA` / `OMP_DECK_DB_PATH`); dev `./.deck-dev/data/deck.dev.db` (`OMP_DECK_DB_PATH` / `OMP_DECK_DATA_DIR` in `docker-compose.dev.yml`).
 - **Deck-managed env file + audit log**: `<dataDir>/.env` and `<dataDir>/env-audit.log` — `<dataDir>` is `./data` in prod and `./.deck-dev/data` in dev (see [configuration.md](./configuration.md) for `dataDir` resolution rules).
 - **Telegram bridge mapping DB**: `<dataDir>/telegram-bridge.db` (only created

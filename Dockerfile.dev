@@ -4,8 +4,9 @@
 #
 # Surgical mounts at runtime (see docker-compose.dev.yml): root manifests
 # (package.json, bun.lock, tsconfig.base.json), source trees (packages, apps),
-# host-installed node_modules, ./.deck-dev/{kb,data,agent} (seeded copies), and
-# ./workspace — never the whole repo root, never baked into the image.
+# host-installed node_modules, ./.deck-dev/{data,agent,workspace} (dev-owned),
+# and the real KB/skills/agents/commands read-only — never the whole repo root,
+# never baked into the image.
 # Runtime node_modules come from the mounted tree — install them host-side
 # (`bun install`) before `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`.
 # No dist is built — Vite serves the web half at runtime.
@@ -23,15 +24,40 @@ WORKDIR /app
 
 # Stale-dist guard: Vite owns the web half; never serve a baked dist.
 ENV OMP_DECK_WEB_DIST="" \
-    OMP_DECK_HOST=0.0.0.0 \
+    OMP_DECK_HOST=127.0.0.1 \
     OMP_DECK_PORT=8789 \
     OMP_DECK_WEB_PORT=5174 \
-    OMP_DECK_DEFAULT_CWD=/workspace \
     OMP_DECK_KB_ROOT=/home/bun/kb \
     NODE_ENV=development
 
-RUN mkdir -p /data/omp-deck /data/omp-agent \
-    && chown -R 1000:1000 /data/omp-deck /data/omp-agent
+RUN mkdir -p /data/omp-deck \
+    && chown -R 1000:1000 /data/omp-deck \
+    && mkdir -p /home/bun/.omp/agent \
+    && chown -R 1000:1000 /home/bun/.omp
+# Python toolchain for host-project scripts that run in this container
+# (e.g. ~/Documents/Thoughts/thoughts.py). Kept thin on purpose: stdlib-only,
+# no third-party packages baked into the image — venvs live under the
+# bind-mounted documents tree, not in the image. aspell + its en_US
+# dictionary back the pre-save spellcheck pass (subprocess: `aspell pipe
+# --lang=en_US`).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-venv aspell aspell-en git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Pre-create the .omp/agent parent (bun-owned) BEFORE the skills bind mount:
+# without it, the mount target for /home/bun/.omp/agent/skills makes the
+# runtime create root-owned parents, which blocks the SDK from writing
+# /home/bun/.omp/logs, sessions, and auth at boot.
+
+# The marketplace registry on the host carries ABSOLUTE paths in its
+# catalogPath/installPath fields and the SDK reads them verbatim. Bind the
+# plugins dir at the SDK-resolved path (/home/bun/.omp/plugins — compose) and
+# make the host absolute path resolve inside the container via this symlink,
+# so the catalog loads. HOST_HOME is a build arg (baked into the image layer —
+# rebuild if the host path changes); the default matches the container's own home.
+ARG HOST_HOME=/home/bun
+RUN mkdir -p "${HOST_HOME}/.omp" \
+    && ln -s /home/bun/.omp/plugins "${HOST_HOME}/.omp/plugins"
 
 USER 1000:1000
 

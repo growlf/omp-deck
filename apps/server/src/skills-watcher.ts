@@ -1,11 +1,12 @@
 /**
- * Filesystem watchers across every root that contributes skills omp will load:
+ * Filesystem watchers across every root that feeds the Capabilities view:
  *
  *   1. `~/.omp/agent/skills/`      — omp-native user skills
  *   2. `<defaultCwd>/.omp/skills/` — omp-native project skills for the deck's
  *                                    default workspace (others come on demand
  *                                    when the UI passes `?cwd=`)
  *   3. `getPluginsCacheDir()`      — claude-plugin marketplace installs
+ *   4. `~/.omp/agent/agents/`      — omp-native user agent personas
  *
  * Anything (create, write, rename, delete) under any of these fires a debounced
  * `skills_changed` broadcast so the UI refetches without polling.
@@ -22,12 +23,12 @@
 
 import { watch, type FSWatcher } from "node:fs";
 import { existsSync } from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 
 import { getPluginsCacheDir } from "@oh-my-pi/pi-coding-agent/extensibility/plugins/marketplace";
 
 import { broadcastBus } from "./broadcast-bus.ts";
+import { resolveSdkAgentDir } from "./sdk-agent-dir.ts";
 import type { Config } from "./config.ts";
 import { logger } from "./log.ts";
 
@@ -44,15 +45,17 @@ export function startSkillsWatcher(config: Config): () => void {
 		return () => {};
 	}
 
-	const home = os.homedir();
+	const agentDir = resolveSdkAgentDir();
 	const roots = [
 		// Native: user-level OMP skills
-		path.join(home, ".omp", "agent", "skills"),
+		path.join(agentDir, "skills"),
 		// Native: project-level skills for the deck's default cwd. Other
 		// project cwds get coverage by the manual-refetch path via WS.
 		path.join(config.defaultCwd, ".omp", "skills"),
 		// Marketplace plugin cache (Claude-plugin format)
 		getPluginsCacheDir(),
+		// Native: user-level OMP agents (persona .md files)
+		path.join(agentDir, "agents"),
 	];
 
 	const watchers: FSWatcher[] = [];

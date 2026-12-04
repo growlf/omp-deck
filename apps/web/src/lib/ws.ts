@@ -1,5 +1,11 @@
 import type { ClientFrame, ServerFrame } from "@omp-deck/protocol";
 
+// vite.config.ts injects this at build time — the server port the page's
+// web server proxies to / serves from. The WS client connects DIRECTLY to
+// the server (never through the Vite proxy — see the WS-proxy hang in
+// dev/prod), so the port must be baked into the page.
+declare const __SERVER_PORT__: string;
+
 type Listener = (frame: ServerFrame) => void;
 type StatusListener = (status: WsStatus) => void;
 
@@ -19,7 +25,13 @@ export class WsClient {
 
 	constructor(url?: string) {
 		const proto = location.protocol === "https:" ? "wss" : "ws";
-		this.url = url ?? `${proto}://${location.host}/ws`;
+		// Prefer the baked-in server port; fall back to the current page port
+		// (non-vite contexts, vitest) so the URL is never empty.
+		const port =
+			typeof __SERVER_PORT__ !== "undefined" && __SERVER_PORT__
+				? __SERVER_PORT__
+				: String(location.port || "8788");
+		this.url = url ?? `${proto}://${location.hostname}:${port}/ws`;
 	}
 
 	connect(): void {

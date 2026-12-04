@@ -1,38 +1,40 @@
-# omp-deck — loopback-bound by default. Front it with Tailscale or an
-# SSH tunnel on the host. Never publish 0.0.0.0 unless you've put a real proxy
-# with auth in front (this image has no auth of its own).
+# omp-deck — host networking. The container shares the host's network namespace
+# so it can reach the host's loopback (127.0.0.1:8787 — the vLLM/billion-context
+# proxy serving the model). No ports: section — the server binds directly to
+# the host's interfaces (default OMP_DECK_HOST=0.0.0.0, override via .env) and
+# the web half serves on 5173. There is no built-in auth: front it with a
+# proxy/authenticator if you expose it beyond loopback (e.g. NetBird).
 
 services:
   omp-deck:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # Absolute host path the marketplace registry carries in its catalogPath/
+        # installPath fields — the image symlinks this to the plugins mount so
+        # the SDK's verbatim paths resolve inside the container. Never baked.
+        HOST_HOME: "${OMP_DECK_HOST_HOME:-/home/bun}"
     image: omp-deck:latest
     restart: unless-stopped
-    # Loopback-only on the host: the web UI and API have no auth of their own,
-    # so they are kept off the LAN. To expose them, front the host with
-    # Tailscale or an SSH tunnel; do not publish 0.0.0.0.
-    # The web half is served by Vite on 5173 (OMP_DECK_WEB_DIST stays empty —
-    # the server serves no prebuilt bundle); the server API owns 8788.
-    ports:
-      - "127.0.0.1:8788:8788" # server (API)
-      - "127.0.0.1:5173:5173" # Vite web
+    # Host networking — the container shares the host's network namespace so
+    # it can reach the host's loopback (127.0.0.1:8787 — the billion-context
+    # proxy serving your Inkling-2-Mini vLLM model). ports are not published;
+    # the server binds directly to host interfaces (default
+    # OMP_DECK_HOST=0.0.0.0). The web half is served by Vite on 5173; the server API owns 8788.
+    network_mode: host
     environment:
-      # The container listens on all interfaces inside its network namespace.
-      # Host-side loopback bind is what isolates it from the world.
-      OMP_DECK_HOST: "0.0.0.0"
+      # Host networking — the container binds to host interfaces directly.
+      # Overridable via .env (compose-level) — default publishes on every
+      # interface; set OMP_DECK_HOST=127.0.0.1 in .env for loopback-only.
+      OMP_DECK_HOST: "${OMP_DECK_HOST:-0.0.0.0}"
       OMP_DECK_PORT: "8788"
       OMP_DECK_WEB_PORT: "5173"
       # Empty → the server serves no prebuilt bundle; Vite owns the web half.
       OMP_DECK_WEB_DIST: ""
-      # Default workspace cwd inside the container. Mount your actual workspace
-      # under /workspace and set this to /workspace to give the agent access.
-      OMP_DECK_DEFAULT_CWD: "/workspace"
       # Knowledge-base root resolved by the server (defaults to ~/kb →
       # /home/bun/kb in-container).
       OMP_DECK_KB_ROOT: "/home/bun/kb"
-      # Persisted omp session JSONLs + auth db live here.
-      OMP_AGENT_DIR: "/data/omp-agent"
       OMP_DECK_DATA_DIR: "/data/omp-deck"
       OMP_DECK_DB_PATH: "/data/omp-deck/deck.db"
       NODE_ENV: "production"
@@ -43,20 +45,80 @@ services:
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
     volumes:
-      # Host-side bind mounts (NOT named volumes) — kb/data/agent live next to
-      # the compose file by default (./kb, ./data, ./agent) and survive recreate.
+      # Host-side bind mounts (NOT named volumes) — kb/data/agent/skills/workspace
+      # live next to the compose file by default and survive recreate.
+      - ${OMP_DECK_SKILLS_HOST:-./skills}:/home/bun/.omp/agent/skills
+      # Agent personas (reviewer.md, scout.md, …). Writable in prod so the
+      # deck can add/edit/delete them.
+      - ${OMP_DECK_AGENTS_HOST:-./agent/agents}:/home/bun/.omp/agent/agents
+      # Start command — the orientation briefing the deck reads on boot
+      # (one .md per file in ~/.omp/agent/commands). RW in prod so the deck
+      # can re-read it; RO in dev. Default ./agent/commands.
+      - ${OMP_DECK_COMMANDS_HOST:-./agent/commands}:/home/bun/.omp/agent/commands
+      # Sessions + blobs — the REAL ~/.omp/agent/sessions and ~/.omp/agent/blobs
+      # the SDK resolves via getDefaultAgentDir(). Without these the deck lists
+      # zero sessions even though the host has a full session tree (10396 files).
+      # RW in prod: the deck must read existing .jsonl files and write new ones
+      # (fresh sessions, resume, compact). Blobs carry the images sessions
+      # render. Dev stays unmounted — dev runs isolated sessions in the
+      # container layer and never touches the host tree.
+      - ${OMP_DECK_SESSIONS_HOST:-./agent/sessions}:/home/bun/.omp/agent/sessions
+      - ${OMP_DECK_BLOBS_HOST:-./agent/blobs}:/home/bun/.omp/agent/blobs
+      # Provider credentials. The SDK reads ~/.omp/agent/agent.db for
+      # provider auth (resolved via PI_CODING_AGENT_DIR or the default
+      # ~/.omp/agent); mount it RW so the deck can re-validate sessions.
+      # shm/wal ride along — they hold the uncommitted WAL frames.
+      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}:/home/bun/.omp/agent/agent.db
+      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}-shm:/home/bun/.omp/agent/agent.db-shm
+      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}-wal:/home/bun/.omp/agent/agent.db-wal
+      # Model + config files — the custom llama.cpp model (models.yml) and
+      # the enabled-model / modelRoles config. Without these the SDK has
+      # only built-in models and zero available models — fresh sessions
+      # start with no model and the chat dies with "No model selected".
+      # Both are read-only (the deck never edits them).
+      - ${OMP_DECK_MODELS_YML_HOST:-./agent/models.yml}:/home/bun/.omp/agent/models.yml:ro
+      - ${OMP_DECK_CONFIG_YML_HOST:-./agent/config.yml}:/home/bun/.omp/agent/config.yml:ro
+      # Extension file — the omp-native extension config.yml references by
+      # absolute path. The container mounts the file at that same absolute
+      # path (the SDK never falls back to ~/.omp/agent). Read-only.
+      - ${OMP_DECK_EXTENSION_HOST:-./agent/omp-native.js}:${OMP_DECK_EXTENSION_CONTAINER_PATH:-/home/bun/.omp/agent/omp-native.js}:ro
+      # Installed plugins + marketplace cache — ~/.omp/plugins (absolute host path
+      # via OMP_DECK_PLUGINS_HOST). RW so the deck can install/uninstall.
+      - ${OMP_DECK_PLUGINS_HOST:-./plugins}:/home/bun/.omp/plugins
+      # Marketplace registry — ~/.omp/marketplaces.json (absolute host path).
+      # RW so the deck can add/remove marketplaces; git must be in the image
+      # (see Dockerfile) for the add flow to work.
+      - ${OMP_DECK_MARKETPLACES_HOST:-./plugins/marketplaces.json}:/home/bun/.omp/marketplaces.json
+
+
       - ${OMP_DECK_KB_HOST:-./kb}:/home/bun/kb
       - ${OMP_DECK_DATA:-./data}:/data/omp-deck
-      - ${OMP_DECK_AGENT_HOST:-./agent}:/data/omp-agent
+      # Self-signed TLS certs (gitignored, never baked into the image) — the
+      # server and Vite both read these to serve https. Mount read-only; no
+      # cert material rides the build context.
+      - ./apps/web/ssl:/app/apps/web/ssl:ro
       # Mount the workspace the agent should operate in. Edit this for your box.
       - ${OMP_DECK_WORKSPACE:-./workspace}:/workspace
+      # Projects tree — the picker (Settings → Workspaces) browses /home/bun/Projects
+      # to pin individual projects. Default ./Projects. Read-only: the picker
+      # only reads it.
+      - ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}:/home/bun/Projects:ro
+      # Optional browse trees — Documents / Downloads / Pictures, each at
+      # /home/bun/<name>. Read-only: the picker only reads them. Defaults are
+      # the repo-root placeholders (empty); set the env vars in .env to your
+      # real host paths.
+      - ${OMP_DECK_DOCS_HOST:-./Documents}:/home/bun/Documents:ro
+      - ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}:/home/bun/Downloads:ro
+      - ${OMP_DECK_PICTURES_HOST:-./Pictures}:/home/bun/Pictures:ro
     # Send SIGTERM to the Bun process directly; it cleans up bridge + bun.serve.
     stop_signal: SIGTERM
     stop_grace_period: 10s
     healthcheck:
-      # Node one-liner (no curl/wget in the image): exit 0 only if BOTH the
-      # API (8788) and the Vite web (5173) answer ok.
-      test: ["CMD", "node", "-e", "Promise.all([fetch('http://127.0.0.1:8788/api/health').then(r=>r.ok),fetch('http://127.0.0.1:5173/').then(r=>r.ok)]).then(([a,b])=>process.exit(a&&b?0:1)).catch(()=>process.exit(1))"]
+      # Bun one-liner (the image ships no node/curl): exit 0 only if BOTH the
+      # API (8788) and the Vite web (5173) answer ok. Both are HTTPS with a
+      # self-signed CA (apps/web/ssl/) — rejectUnauthorized is disabled so the
+      # health probe checks the response, not the chain.
+      test: ["CMD", "bun", "-e", "process.env.NODE_TLS_REJECT_UNAUTHORIZED='0';Promise.all([fetch('https://127.0.0.1:8788/api/health').then(r=>r.ok),fetch('https://127.0.0.1:5173/').then(r=>r.ok)]).then(([a,b])=>process.exit(a&&b?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

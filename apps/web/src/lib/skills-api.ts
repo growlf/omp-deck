@@ -1,4 +1,9 @@
-import type { ListSkillsResponse, SkillDetailResponse } from "@omp-deck/protocol";
+import type {
+	CapabilityWriteResult,
+	ListSkillsResponse,
+	SkillDetailResponse,
+	SkillInput,
+} from "@omp-deck/protocol";
 
 const BASE = "/api";
 
@@ -29,5 +34,22 @@ export const skillsApi = {
 		// pass it back opaquely; the server validates that the decoded path
 		// was actually returned by loadCapability before reading.
 		return req<SkillDetailResponse>(withCwd(`/skills/${encodeURIComponent(id)}`, cwd));
+	},
+	async create(input: SkillInput): Promise<SkillDetailResponse> {
+		const r = await req<CapabilityWriteResult>("/skills", {
+			method: "POST",
+			body: JSON.stringify(input),
+		});
+		return r.item as SkillDetailResponse;
+	},
+	async update(id: string, patch: Partial<SkillInput>): Promise<SkillDetailResponse> {
+		const r = await req<CapabilityWriteResult>(`/skills/${encodeURIComponent(id)}`, {
+			method: "PUT",
+			body: JSON.stringify(patch),
+		});
+		return r.item as SkillDetailResponse;
+	},
+	delete(id: string): Promise<{ ok: true }> {
+		return req<{ ok: true }>(`/skills/${encodeURIComponent(id)}`, { method: "DELETE" });
 	},
 };

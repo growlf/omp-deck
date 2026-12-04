@@ -12,7 +12,7 @@ const ITEMS: ReadonlyArray<{
 	{ to: "/routines", label: "Routines", icon: Clock },
 	{ to: "/inbox", label: "Inbox", icon: Inbox },
 	{ to: "/marketplace", label: "Marketplace", icon: Store },
-	{ to: "/skills", label: "Skills", icon: Sparkles },
+	{ to: "/capabilities", label: "Capabilities", icon: Sparkles },
 	{ to: "/kb", label: "Knowledge", icon: BookOpen },
 	{ to: "/integrations", label: "Integrations", icon: Plug },
 ];

@@ -115,14 +115,6 @@ export const ENV_SCHEMA: EnvSchemaEntry[] = [
 		description: "Loopback API base used by standalone bridge processes. If unset, bridges derive it from OMP_DECK_HOST and OMP_DECK_PORT.",
 	},
 	{
-		key: "OMP_AGENT_DIR",
-		valueType: "path",
-		sensitive: false,
-		restartRequired: true,
-		hotApply: false,
-		description: "omp SDK session/auth data directory.",
-	},
-	{
 		key: "LOG_LEVEL",
 		defaultValue: "info",
 		valueType: "enum",

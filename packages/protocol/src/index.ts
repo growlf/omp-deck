@@ -306,7 +306,16 @@ export interface OnboardingState {
 	providers: OnboardingStateProvider[];
 	kbRoot: string;
 	kbExists: boolean;
+	/** True when the KB root is writable from the deck (false in the dev container, which mounts the host KB read-only). */
+	kbWritable: boolean;
 	startCommandExists: boolean;
+	/**
+	 * True when the deck is already configured out-of-band (KB exists, any
+	 * provider credential, or a start.md) — even if the flag was never
+	 * written. The gate routes "config exists + flag missing" to the
+	 * config-check screen instead of the full wizard.
+	 */
+	configExists: boolean;
 }
 
 /** Body of `POST /api/onboarding/complete`. `skipped` distinguishes "walked through" vs "X-ed out." */
@@ -323,6 +332,37 @@ export interface SeedKbSystemResponse {
 	created: string[];
 	skipped: string[];
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Configuration check (advisory — for existing settings)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Per-item config check — same shape regardless of which surface triggers it
+ * (first-run gate, Settings "check" button). Purely advisory: the screen
+ * never writes state.
+ */
+export type ConfigCheckStatus = "ok" | "warn" | "problem";
+
+/** One row in the configuration check screen. */
+export interface ConfigCheckItem {
+	/** "kb" | "providers" | "command" | "skills" */
+	id: string;
+	title: string;
+	status: ConfigCheckStatus;
+	/** One-line summary (counts, paths, presence). */
+	detail: string;
+	/** Optional remedy hint (never a fix — advice only). */
+	recommendation?: string;
+}
+
+export interface ConfigCheckResult {
+	generatedAt: string;
+	items: ConfigCheckItem[];
+	/** True when any item is not ok (the screen can still continue). */
+	verdict: "ok" | "issues";
+}
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Update check
@@ -690,6 +730,72 @@ export interface SkillFile {
 export interface SkillDetailResponse extends SkillSummary {
 	body: string;
 	files: SkillFile[];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Agents (subagent personas — ~/.omp/agent/agents/<name>.md)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Parsed agent frontmatter. `name` falls back to the filename stem when
+ * omitted, matching omp's loader. Open-ended: extra YAML keys are preserved
+ * on the record so unknown fields round-trip.
+ */
+export interface AgentFrontmatter {
+	name?: string;
+	description?: string;
+	tools?: string[];
+	model?: string;
+	thinkingLevel?: string;
+	[key: string]: unknown;
+}
+
+/** One agent definition from ~/.omp/agent/agents/<name>.md. */
+export interface AgentSummary {
+	/** Server-issued opaque id (base64url of the absolute .md path). */
+	id: string;
+	/** Frontmatter `name` (falls back to file stem). */
+	name: string;
+	/** Agent file basename, e.g. "reviewer.md". */
+	fileName: string;
+	/** Absolute path to the file on disk. Opaque for the UI. */
+	agentPath: string;
+	frontmatter: AgentFrontmatter;
+	/** False only when the file is unparseable — never hidden from the list. */
+	enabled: boolean;
+}
+
+export interface ListAgentsResponse {
+	agents: AgentSummary[];
+}
+
+/** Single-agent detail. `body` is the file content minus frontmatter. */
+export interface AgentDetailResponse extends AgentSummary {
+	body: string;
+}
+
+/** Create/update input for an agent (file slug + frontmatter + body). */
+export interface AgentInput {
+	name: string;
+	description?: string;
+	tools?: string[];
+	model?: string;
+	thinkingLevel?: string;
+	body?: string;
+}
+
+/** Create/update input for a skill (dir slug + frontmatter + body). */
+export interface SkillInput {
+	name: string;
+	description?: string;
+	model?: string;
+	body?: string;
+}
+
+/** Standard success shape for agent/skill writes. */
+export interface CapabilityWriteResult {
+	/** Server-issued re-read summary of the written item. */
+	item: unknown;
 }
 // ─────────────────────────────────────────────────────────────────────────────
 // WebSocket frames

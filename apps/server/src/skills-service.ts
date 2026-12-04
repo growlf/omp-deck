@@ -15,8 +15,10 @@
  * next to the other server-level wiring.
  */
 
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat, mkdir, writeFile, rm } from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
+import { parse as yamlParse, stringify as yamlStringify } from "yaml";
 
 import { loadCapability } from "@oh-my-pi/pi-coding-agent/capability";
 import { skillCapability, type Skill as SdkSkill } from "@oh-my-pi/pi-coding-agent/capability/skill";
@@ -26,10 +28,12 @@ import type {
 	SkillDetailResponse,
 	SkillFile,
 	SkillFrontmatter,
+	SkillInput,
 	SkillProvider,
 	SkillSummary,
 } from "@omp-deck/protocol";
 
+import { resolveSdkAgentDir } from "./sdk-agent-dir.ts";
 import type { Config } from "./config.ts";
 import { logger } from "./log.ts";
 import type { MarketplaceService } from "./marketplace-service.ts";
@@ -72,6 +76,61 @@ const PROVIDER_PRIORITY: Readonly<Record<string, number>> = {
 	agents: 9,
 	custom: 10,
 };
+
+
+/**
+ * The root the deck is allowed to write to: the native user skills directory.
+ * Marketplace installs and project-level skills are read-only to the deck.
+ */
+export function resolveNativeSkillsRoot(config: Config): string {
+	return path.join(resolveSdkAgentDir(), "skills");
+}
+
+const SKILL_SLUG_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
+export function isValidSkillSlug(slug: string): boolean {
+	return SKILL_SLUG_RE.test(slug) && slug !== "." && slug !== ".." && !slug.includes("/") && !slug.includes("\\");
+}
+
+function splitSkillFrontmatter(text: string): { frontmatter: unknown; body: string } {
+	const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+	if (!match || !match[1]) return { frontmatter: undefined, body: text };
+	let frontmatter: unknown;
+	try {
+		frontmatter = yamlParse(match[1]);
+	} catch (err) {
+		log.warn("frontmatter parse failed", err);
+		frontmatter = undefined;
+	}
+	return { frontmatter, body: match[2] ?? "" };
+}
+
+function mergeSkillFrontmatter(raw: unknown, dirName: string): SkillFrontmatter {
+	const obj = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const out: SkillFrontmatter = { name: typeof obj.name === "string" && obj.name.trim() ? obj.name.trim() : dirName };
+	if (typeof obj.description === "string" && obj.description.trim()) out.description = obj.description.trim();
+	if (typeof obj.model === "string" && obj.model.trim()) out.model = obj.model.trim();
+	if (Array.isArray(obj.triggers)) {
+		const cleaned = obj.triggers.filter((t): t is string => typeof t === "string" && t.length > 0);
+		if (cleaned.length > 0) out.triggers = cleaned;
+	}
+	if (Array.isArray(obj.tags)) {
+		const cleaned = obj.tags.filter((t): t is string => typeof t === "string" && t.length > 0);
+		if (cleaned.length > 0) out.tags = cleaned;
+	}
+	return out;
+}
+
+function buildSkillFile(frontmatter: SkillFrontmatter, body: string): string {
+	const fmObj: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(frontmatter)) {
+		if (v === undefined || v === "") continue;
+		if (Array.isArray(v) && v.length === 0) continue;
+		fmObj[k] = v;
+	}
+	const yamlBlock = yamlStringify(fmObj, { lineWidth: 0 }).trimEnd();
+	return `---\n${yamlBlock}\n---\n\n${body.trim()}\n`;
+}
 
 export class SkillsService {
 	constructor(
@@ -137,6 +196,108 @@ export class SkillsService {
 	}
 
 	/**
+	 * Create a new native user-level skill. `name` becomes the directory slug;
+	 * the file `SKILL.md` carries name/description/model.
+	 */
+	async createSkill(input: SkillInput): Promise<SkillDetailResponse> {
+		if (!isValidSkillSlug(input.name)) {
+			throw Object.assign(new Error("name must be 1-64 chars: letters, digits, '.', '_' or '-'"), { status: 400 });
+		}
+		const root = resolveNativeSkillsRoot(this.config);
+		const skillDir = path.join(root, input.name);
+		try {
+			await stat(skillDir);
+			throw Object.assign(new Error(`skill "${input.name}" already exists`), { status: 409 });
+		} catch (err) {
+			if ((err as { status?: number }).status === 409) throw err;
+			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		}
+		const body = (input.body ?? "").trim();
+		if (!body && !input.description?.trim()) {
+			throw Object.assign(new Error("skill needs either a description or a body"), { status: 400 });
+		}
+		await mkdir(skillDir, { recursive: true });
+		const fm: SkillFrontmatter = {
+			name: input.name,
+			...(input.description?.trim() ? { description: input.description.trim() } : {}),
+			...(input.model?.trim() ? { model: input.model.trim() } : {}),
+		};
+		const skillPath = path.join(skillDir, "SKILL.md");
+		await writeFile(skillPath, buildSkillFile(fm, body), "utf8");
+		const detail = await this.getSkillDetail(encodePathToId(skillPath));
+		if (!detail) throw new Error("wrote skill but failed to re-read it");
+		return detail;
+	}
+
+	/**
+	 * Edit an existing native user-level skill. The directory slug is stable;
+	 * only description/model/body/name-in-frontmatter change.
+	 */
+	async updateSkill(id: string, patch: Partial<SkillInput>): Promise<SkillDetailResponse> {
+		const skillPath = decodeIdToPath(id);
+		if (!skillPath) throw Object.assign(new Error("invalid skill id"), { status: 400 });
+		const root = resolveNativeSkillsRoot(this.config);
+		const resolved = path.resolve(skillPath);
+		if (!resolved.startsWith(path.resolve(root) + path.sep)) {
+			throw Object.assign(new Error("skill is outside the deck-managed native skills directory"), { status: 400 });
+		}
+		const skillDir = path.dirname(resolved);
+		if (path.basename(resolved) !== "SKILL.md" || path.dirname(skillDir) !== path.resolve(root)) {
+			throw Object.assign(new Error("skill file must be <root>/<dir>/SKILL.md"), { status: 400 });
+		}
+		let raw: string;
+		try {
+			raw = await readFile(resolved, "utf8");
+		} catch {
+			throw Object.assign(new Error("skill not found"), { status: 404 });
+		}
+		const { frontmatter } = splitSkillFrontmatter(raw);
+		const current = mergeSkillFrontmatter(frontmatter, path.basename(path.dirname(resolved)));
+		const next: SkillFrontmatter = { ...current };
+		if (patch.description !== undefined) {
+			if (patch.description?.trim()) next.description = patch.description.trim();
+			else delete next.description;
+		}
+		if (patch.model !== undefined) {
+			if (patch.model?.trim()) next.model = patch.model.trim();
+			else delete next.model;
+		}
+		if (patch.name !== undefined) {
+			const namePatch = patch.name.trim();
+			if (!namePatch) {
+				throw Object.assign(new Error("skill name cannot be empty"), { status: 400 });
+			}
+			if (!isValidSkillSlug(namePatch)) {
+				throw Object.assign(new Error(`invalid skill name "${namePatch}"`), { status: 400 });
+			}
+			next.name = namePatch;
+		}
+		const nextBody = (patch.body !== undefined ? patch.body : stripFrontmatter(raw)).trim();
+		if (!nextBody && !next.description?.trim()) {
+			throw Object.assign(new Error("skill needs either a description or a body"), { status: 400 });
+		}
+		await writeFile(resolved, buildSkillFile(next, nextBody), "utf8");
+		const detail = await this.getSkillDetail(encodePathToId(resolved));
+		if (!detail) throw new Error("updated skill but failed to re-read it");
+		return detail;
+	}
+
+	async deleteSkill(id: string): Promise<void> {
+		const skillPath = decodeIdToPath(id);
+		if (!skillPath) throw Object.assign(new Error("invalid skill id"), { status: 400 });
+		const root = resolveNativeSkillsRoot(this.config);
+		const resolved = path.resolve(skillPath);
+		if (!resolved.startsWith(path.resolve(root) + path.sep)) {
+			throw Object.assign(new Error("skill is outside the deck-managed native skills directory"), { status: 400 });
+		}
+		const skillDir = path.dirname(resolved);
+		if (path.basename(resolved) !== "SKILL.md" || path.dirname(skillDir) !== path.resolve(root)) {
+			throw Object.assign(new Error("skill file must be <root>/<dir>/SKILL.md"), { status: 400 });
+		}
+		await rm(skillDir, { recursive: true, force: true });
+	}
+
+	/**
 	 * Build a `{ installPath -> { id, name, marketplace } }` index so skills
 	 * whose source path lives under a marketplace install can be attributed
 	 * to their owning plugin. Reads through `MarketplaceService.listInstalled`
@@ -189,6 +350,7 @@ export class SkillsService {
 
 		return summary;
 	}
+
 }
 
 type PluginIndex = Map<string, { id: string; name: string; marketplace: string }>;

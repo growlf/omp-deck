@@ -13,7 +13,6 @@
 #   docker run --rm -p 127.0.0.1:8788:8788 -p 127.0.0.1:5173:5173 \
 #     -v /path/to/kb:/home/bun/kb \
 #     -v /path/to/data:/data/omp-deck \
-#     -v /path/to/agent:/data/omp-agent \
 #     -v /path/to/workspace:/workspace \
 #     omp-deck
 
@@ -47,7 +46,6 @@ ENV OMP_DECK_WEB_DIST="" \
     OMP_DECK_HOST=0.0.0.0 \
     OMP_DECK_PORT=8788 \
     OMP_DECK_WEB_PORT=5173 \
-    OMP_DECK_DEFAULT_CWD=/workspace \
     OMP_DECK_KB_ROOT=/home/bun/kb \
     NODE_ENV=production
 
@@ -56,9 +54,31 @@ ENV OMP_DECK_WEB_DIST="" \
 # may be owned by root and will fail with EACCES. Re-initialize it once
 # before the first start of this image, e.g.:
 #   docker run --rm -v <volume>:/d alpine chown -R 1000:1000 /d
-# (repeat for the host-mounted OMP_DECK_DATA / OMP_DECK_AGENT_HOST dirs; match
+# (repeat for the host-mounted OMP_DECK_DATA dir; match
 # the uid your host user runs with or map it with a bind-mount owner override).
-RUN mkdir -p /data/omp-deck /data/omp-agent && chown -R 1000:1000 /data/omp-deck /data/omp-agent
+# Python toolchain for host-project scripts that run in this container
+# (e.g. ~/Documents/Thoughts/thoughts.py). Kept thin on purpose: stdlib-only,
+# no third-party packages baked into the image — venvs live under the
+# bind-mounted documents tree, not in the image. aspell + its en_US dictionary
+# back the pre-save spellcheck pass (subprocess: `aspell pipe --lang=en_US`).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-venv aspell aspell-en git \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN mkdir -p /data/omp-deck \
+    && chown -R 1000:1000 /data/omp-deck \
+    && mkdir -p /home/bun/.omp/agent \
+    && chown -R 1000:1000 /home/bun/.omp
+# The marketplace registry on the host carries ABSOLUTE paths in its
+# catalogPath/installPath fields and the SDK reads them verbatim. Bind the
+# plugins dir at the SDK-resolved path (/home/bun/.omp/plugins — compose) and
+# make the host absolute path resolve inside the container via this symlink,
+# so the catalog loads. HOST_HOME becomes a build arg (baked into the
+# image layer — rebuild if the host path changes); the default matches the
+# container's own home for a uid-1000 image.
+ARG HOST_HOME=/home/bun
+RUN mkdir -p "${HOST_HOME}/.omp" \
+    && ln -s /home/bun/.omp/plugins "${HOST_HOME}/.omp/plugins"
 USER 1000:1000
 
 WORKDIR /app

@@ -115,7 +115,7 @@ interface StoreState {
 	 * Mirror of {@link tasksChangeCounter} for the skill catalog. Bumped on every
 	 * `skills_changed` frame (plugin install / uninstall / enable / disable, or
 	 * a SKILL.md mutation under the plugins cache dir). Drives live refetch in
-	 * `SkillsView` without polling.
+	 * `CapabilitiesView` without polling.
 	 */
 	skillsChangeCounter: number;
 

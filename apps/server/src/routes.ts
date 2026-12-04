@@ -34,15 +34,18 @@ import { buildFsRouter } from "./routes-fs.ts";
 import { buildBridgesRouter } from "./routes-bridges.ts";
 import { buildMarketplaceRouter } from "./routes-marketplace.ts";
 import { buildSkillsRouter } from "./routes-skills.ts";
+import { buildAgentsRouter } from "./routes-agents.ts";
 import { buildKbRouter } from "./routes-kb.ts";
 import { buildUploadsRouter } from "./routes-uploads.ts";
 import { buildOrientationRouter } from "./routes-orientation.ts";
 import { buildAuthOAuthRouter } from "./routes-auth-oauth.ts";
 import { buildOnboardingRouter } from "./routes-onboarding.ts";
+import { buildConfigCheckRouter } from "./routes-config-check.ts";
 import type { RoutinesRunner } from "./routines-runner.ts";
 import type { BridgeSupervisor } from "./bridge-supervisor.ts";
 import type { MarketplaceService } from "./marketplace-service.ts";
 import type { SkillsService } from "./skills-service.ts";
+import type { AgentsService } from "./agents-service.ts";
 import type { KbService } from "./kb-service.ts";
 import {
 	clearDraft,
@@ -85,6 +88,7 @@ export function buildRouter(
 	supervisor: BridgeSupervisor,
 	marketplace: MarketplaceService,
 	skills: SkillsService,
+	agents: AgentsService,
 	kb: KbService,
 	opts: { restartServer?: () => RestartServerResponse } = {},
 ): Hono {
@@ -441,9 +445,11 @@ export function buildRouter(
 	app.route("/", buildBridgesRouter(supervisor));
 	app.route("/", buildMarketplaceRouter(marketplace));
 	app.route("/", buildSkillsRouter(skills));
+	app.route("/", buildAgentsRouter(agents));
 	app.route("/", buildKbRouter(kb));
 	app.route("/auth/oauth", buildAuthOAuthRouter());
 	app.route("/onboarding", buildOnboardingRouter());
+	app.route("/config-check", buildConfigCheckRouter(config));
 
 	return app;
 }

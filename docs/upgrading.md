@@ -25,7 +25,7 @@ omp-deck
 
 That's it. The deck:
 
-- Re-uses your existing `~/.omp-deck/` data dir (deck.db, managed `.env`, uploads, onboarding flag).
+- Re-uses your existing data dir (deck.db, managed `.env`, uploads, onboarding flag) — `./data/` in the compose deployment, `~/.config/omp-deck/` in the npm flow on macOS/Linux (override `OMP_DECK_DATA_DIR` / `%LOCALAPPDATA%\omp-deck` on Windows).
 - Re-uses your existing `~/.omp/agent/` (auth credentials, sessions, skills, extensions).
 - Applies any new SQLite migrations on first boot — idempotent, additive only (we never drop columns).
 - Picks up any new starter skills / extensions only if the user hasn't already created a file by the same name (we don't overwrite).
@@ -79,7 +79,7 @@ Released 2026-05-29. See [CHANGELOG.md](../CHANGELOG.md#060--2026-05-29--first-r
 Nothing required. But if you want to:
 
 - **Try the new onboarding wizard yourself** (after settling silently), navigate manually to the web UI (`http://127.0.0.1:5173/onboarding` in the compose deployment; `http://127.0.0.1:8788/onboarding` in the npm flow). The "Skip setup" link in the top right exits without changes.
-- **Get the wizard back for a real first-run test**, delete `<dataDir>/onboarding.json` (default location: `./data/onboarding.json` for the compose deployment — see override `OMP_DECK_DATA` — or `~/.omp-deck/onboarding.json` on macOS/Linux, `%LOCALAPPDATA%\omp-deck\onboarding.json` on Windows in the npm flow) AND make sure your seed welcome task (T-1) is still in backlog AND you have zero persisted sessions. Then refresh.
+- **Get the wizard back for a real first-run test**, delete `<dataDir>/onboarding.json` (default location: `./data/onboarding.json` for the compose deployment — see override `OMP_DECK_DATA` — or `~/.config/omp-deck/onboarding.json` on macOS/Linux, `%LOCALAPPDATA%\omp-deck\onboarding.json` on Windows in the npm flow) AND make sure your seed welcome task (T-1) is still in backlog AND you have zero persisted sessions. Then refresh.
 
 #### What did NOT change
 
