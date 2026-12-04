@@ -183,7 +183,7 @@ export async function runConfigCheck(config: Config): Promise<ConfigCheckResult>
 
 	// ── Providers ───────────────────────────────────────────────────────────
 	const auth = await getDeckAuthStorage();
-	const all = auth.getAll();
+	const all = auth.credentials.all();
 	const providerIds = Object.keys(all);
 
 	let providersStatus: ConfigCheckStatus = "ok";
@@ -200,7 +200,7 @@ export async function runConfigCheck(config: Config): Promise<ConfigCheckResult>
 		let worst: ConfigCheckStatus = "ok";
 
 		for (const id of providerIds) {
-			const hasAuth = await auth.hasAuth(id);
+			const hasAuth = auth.credentials.has(id);
 			if (!hasAuth) {
 				perProvider.push(`${id}: warn (missing auth)`);
 				if (worst !== "problem") worst = "warn";
@@ -212,7 +212,7 @@ export async function runConfigCheck(config: Config): Promise<ConfigCheckResult>
 				if (result.status === "problem") worst = "problem";
 				else if (result.status === "warn" && worst !== "problem") worst = "warn";
 			} else if (CLOUD_PROBES[id]) {
-				const apiKey = await auth.getApiKey(id);
+				const apiKey = await auth.keys.get(id);
 				if (!apiKey) {
 					perProvider.push(`${id}: warn (no API key)`);
 					if (worst !== "problem") worst = "warn";

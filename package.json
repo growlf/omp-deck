@@ -80,8 +80,5 @@
   ],
   "devDependencies": {
     "typescript": "^5.6.3"
-  },
-  "patchedDependencies": {
-    "@oh-my-pi/pi-coding-agent@15.1.7": "patches/@oh-my-pi%2Fpi-coding-agent@15.1.7.patch"
   }
 }
