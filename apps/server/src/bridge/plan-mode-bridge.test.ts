@@ -4,10 +4,9 @@
  * Exercises the per-session plan-mode state machine end-to-end without
  * spinning up a real `AgentSession`. The session-facing surface is small
  * enough that a hand-rolled stub captures it cleanly; the SDK helpers we
- * compose (`resolvePlanTitle`, `renameApprovedPlanFile`,
- * `runResolveInvocation`, `local://` resolver) run against a real
- * temporary artifacts directory so the rename + file-read paths exercise
- * actual filesystem behavior.
+ * compose (`resolvePlanTitle`) run against a real temporary artifacts
+ * directory along with the deck-owned rename so the rename + file-read
+ * paths exercise actual filesystem behavior.
  */
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -25,41 +24,24 @@ type PromptCall = {
 };
 
 class StubSession implements PlanModeSessionSurface {
-	private activeTools: string[];
 	planModeStateCalls: Array<
-		{ enabled: boolean; planFilePath: string; workflow: "parallel" | "iterative" } | undefined
+		{ enabled: boolean; planFilePath: string; workflow?: "parallel" | "iterative" } | undefined
 	> = [];
-	standingHandlerCalls: Array<((input: unknown) => Promise<unknown> | unknown) | null> = [];
-	standingHandler: ((input: unknown) => Promise<unknown> | unknown) | null = null;
+	proposalHandlerCalls: Array<((title: string) => Promise<unknown>) | null> = [];
+	proposalHandler: ((title: string) => Promise<unknown>) | null = null;
 	markPlanReferenceSentCount = 0;
 	promptCalls: PromptCall[] = [];
-	setActiveToolsCalls: string[][] = [];
 	isStreaming = true;
 
-	constructor(initialTools: string[] = ["read", "search", "find", "lsp", "web_search", "edit", "write"]) {
-		this.activeTools = [...initialTools];
-	}
-
-	getActiveToolNames(): string[] {
-		return [...this.activeTools];
-	}
-
-	async setActiveToolsByName(toolNames: string[]): Promise<void> {
-		this.activeTools = [...toolNames];
-		this.setActiveToolsCalls.push([...toolNames]);
-	}
-
 	setPlanModeState(
-		state: { enabled: boolean; planFilePath: string; workflow: "parallel" | "iterative" } | undefined,
+		state: { enabled: boolean; planFilePath: string; workflow?: "parallel" | "iterative" } | undefined,
 	): void {
 		this.planModeStateCalls.push(state);
 	}
 
-	setStandingResolveHandler(
-		handler: ((input: unknown) => Promise<unknown> | unknown) | null,
-	): void {
-		this.standingHandlerCalls.push(handler);
-		this.standingHandler = handler;
+	setPlanProposalHandler(handler: ((title: string) => Promise<unknown>) | null): void {
+		this.proposalHandlerCalls.push(handler);
+		this.proposalHandler = handler;
 	}
 
 	markPlanReferenceSent(): void {
@@ -82,18 +64,12 @@ function collect(bridge: PlanModeBridge): { frames: PlanModeFrame[]; unsub: () =
 	return { frames, unsub };
 }
 
-type ResolveAgentResult = {
+type BridgeResult = {
 	content: Array<{ type: "text"; text: string }>;
 	details: {
-		action: "apply" | "discard";
-		reason: string;
-		sourceToolName?: string;
-		sourceResultDetails?: {
-			planFilePath: string;
-			finalPlanFilePath: string;
-			title: string;
-			planExists: boolean;
-		};
+		planFilePath: string;
+		title: string;
+		planExists: boolean;
 	};
 };
 
@@ -138,17 +114,13 @@ async function makeHarness(): Promise<Harness> {
 	};
 }
 
-async function invokeApply(h: Harness, input: { reason?: string; extra?: Record<string, unknown> } = {}): Promise<{
-	resultPromise: Promise<ResolveAgentResult>;
-}> {
-	expect(h.session.standingHandler).not.toBeNull();
-	const handler = h.session.standingHandler!;
-	const params = {
-		action: "apply" as const,
-		reason: input.reason ?? "plan ready",
-		...(input.extra ? { extra: input.extra } : {}),
-	};
-	const resultPromise = handler(params) as Promise<ResolveAgentResult>;
+async function invokeApply(
+	h: Harness,
+	input: { title?: string } = {},
+): Promise<{ resultPromise: Promise<BridgeResult> }> {
+	expect(h.session.proposalHandler).not.toBeNull();
+	const handler = h.session.proposalHandler!;
+	const resultPromise = handler(input.title ?? "My feature") as Promise<BridgeResult>;
 	// Don't let bun flag this as an unhandled rejection while the caller is
 	// still chaining off it — the test attaches its own assertions later.
 	resultPromise.catch(() => {});
@@ -173,17 +145,13 @@ describe("PlanModeBridge", () => {
 		await harness.cleanup();
 	});
 
-	it("enter() snapshots tools, splices in resolve, and broadcasts plan_mode_changed", async () => {
-		const previousTools = harness.session.getActiveToolNames();
-		expect(previousTools.includes("resolve")).toBe(false);
-
+	it("enter() registers the proposal handler, sets SDK state, broadcasts plan_mode_changed", async () => {
 		await harness.bridge.enter();
 
-		expect(harness.session.getActiveToolNames()).toEqual([...previousTools, "resolve"]);
+		expect(harness.session.proposalHandler).toBeTypeOf("function");
 		expect(harness.session.planModeStateCalls).toEqual([
 			{ enabled: true, planFilePath: "local://PLAN.md", workflow: "parallel" },
 		]);
-		expect(harness.session.standingHandler).toBeTypeOf("function");
 		expect(harness.frames).toEqual([
 			{
 				type: "plan_mode_changed",
@@ -210,28 +178,11 @@ describe("PlanModeBridge", () => {
 		expect(harness.session.planModeStateCalls.length).toBe(stateCallsAfterFirst);
 	});
 
-	it("does not duplicate resolve when it is already in the active tool set", async () => {
-		const session = new StubSession(["read", "resolve"]);
-		const bridge = new PlanModeBridge({
-			sessionId: "s_with_resolve",
-			session,
-			getArtifactsDir: () => harness.dir,
-			getSessionId: () => "s_with_resolve",
-		});
-		await bridge.enter();
-		expect(session.getActiveToolNames()).toEqual(["read", "resolve"]);
-		bridge.dispose();
-	});
-
-	it("exit() restores tools, clears SDK state, broadcasts off, and is idempotent", async () => {
+	it("exit() clears the handler + SDK state, broadcasts off, and is idempotent", async () => {
 		await harness.bridge.enter();
-		const previousTools = harness.session
-			.getActiveToolNames()
-			.filter((t) => t !== "resolve");
 		await harness.bridge.exit("user_cancelled");
 
-		expect(harness.session.getActiveToolNames()).toEqual(previousTools);
-		expect(harness.session.standingHandler).toBeNull();
+		expect(harness.session.proposalHandler).toBeNull();
 		// First non-undefined state was the enter state; second was undefined on exit.
 		expect(harness.session.planModeStateCalls.at(-1)).toBeUndefined();
 		expect(harness.frames.at(-1)).toEqual({
@@ -247,34 +198,31 @@ describe("PlanModeBridge", () => {
 		expect(harness.frames.length).toBe(framesAfter);
 	});
 
-	it("apply throws a ToolError when plan-mode is no longer active", async () => {
+	it("propose throws a ToolError when plan-mode is no longer active", async () => {
 		await harness.bridge.enter();
 		await fs.writeFile(harness.planFile, "# Title\n");
 		// Toggle off the SDK-tracked state directly to simulate a race
-		// (the bridge `enabled` flag was set by enter() above).
+		// (the bridge `enabled` flag is set by enter() above).
 		harness.session.planModeStateCalls.push(undefined);
+		const handler = harness.session.proposalHandler!;
 		await harness.bridge.exit("user_cancelled");
 
-		const handler = harness.session.standingHandlerCalls.find((h) => h !== null) ?? null;
-		expect(handler).not.toBeNull();
-		await expect(handler!({ action: "apply", reason: "ready" })).rejects.toThrow(/plan mode/i);
+		await expect(handler("fallback case")).rejects.toThrow(/plan mode/i);
 	});
 
-	it("apply throws a ToolError when the plan file is missing", async () => {
+	it("propose throws a ToolError when the plan file is missing", async () => {
 		await harness.bridge.enter();
 		// No PLAN.md written.
-		const handler = harness.session.standingHandler!;
-		await expect(handler({ action: "apply", reason: "ready" })).rejects.toThrow(/Plan file not found/i);
+		const handler = harness.session.proposalHandler!;
+		await expect(handler("fallback case")).rejects.toThrow(/Plan file not found/i);
 	});
 
-	it("approve happy path: broadcasts proposal, renames, restores tools, queues followUp", async () => {
+	it("approve happy path: broadcasts proposal, renames, exits, queues followUp", async () => {
 		await harness.bridge.enter();
 		await fs.writeFile(harness.planFile, "# My feature\n\nDo a thing.\n");
 
 		const initialFrameCount = harness.frames.length;
-		const { resultPromise } = await invokeApply(harness, {
-			extra: { title: "My feature" },
-		});
+		const { resultPromise } = await invokeApply(harness, { title: "My feature" });
 
 		// Proposal broadcast should have arrived synchronously inside the apply.
 		const proposedFrame = harness.frames.find((f) => f.type === "plan_proposed");
@@ -297,21 +245,16 @@ describe("PlanModeBridge", () => {
 		expect(outcome).toBe("settled");
 
 		const result = await resultPromise;
-		expect(result.details.action).toBe("apply");
-		expect(result.details.sourceToolName).toBe("plan_approval");
-		expect(result.details.sourceResultDetails?.finalPlanFilePath).toBe("local://My-feature.md");
-		expect(result.details.sourceResultDetails?.planExists).toBe(true);
+		expect(result.details.planFilePath).toBe("local://PLAN.md");
+		expect(result.details.title).toBe("My-feature");
+		expect(result.details.planExists).toBe(true);
 
 		// File renamed on disk.
 		await expect(fs.access(path.join(harness.dir, "local", "My-feature.md"))).resolves.toBeNull();
 		await expect(fs.access(harness.planFile)).rejects.toThrow();
 
-		// Tools restored.
-		const lastSet = harness.session.setActiveToolsCalls.at(-1);
-		expect(lastSet?.includes("resolve")).toBe(false);
-
 		// Standing handler cleared.
-		expect(harness.session.standingHandler).toBeNull();
+		expect(harness.session.proposalHandler).toBeNull();
 
 		// Plan mode exited.
 		expect(harness.bridge.isEnabled()).toBe(false);
@@ -346,9 +289,7 @@ describe("PlanModeBridge", () => {
 		await harness.bridge.enter();
 		await fs.writeFile(harness.planFile, "# Orig\n");
 
-		const { resultPromise } = await invokeApply(harness, {
-			extra: { title: "Edited plan" },
-		});
+		const { resultPromise } = await invokeApply(harness, { title: "Edited plan" });
 		const proposed = harness.frames.find(
 			(f): f is Extract<PlanModeFrame, { type: "plan_proposed" }> => f.type === "plan_proposed",
 		)!;
@@ -376,7 +317,7 @@ describe("PlanModeBridge", () => {
 			finalPath: "local://custom_name.md",
 		});
 		const result = await resultPromise;
-		expect(result.details.sourceResultDetails?.finalPlanFilePath).toBe("local://custom_name.md");
+		expect(result.details.title).toBe("custom_name");
 		await expect(fs.access(path.join(harness.dir, "local", "custom_name.md"))).resolves.toBeNull();
 	});
 
@@ -384,7 +325,7 @@ describe("PlanModeBridge", () => {
 		await harness.bridge.enter();
 		await fs.writeFile(harness.planFile, "# Yo\n");
 
-		const { resultPromise } = await invokeApply(harness, { extra: { title: "fallback case" } });
+		const { resultPromise } = await invokeApply(harness, { title: "fallback case" });
 		const proposed = harness.frames.find(
 			(f): f is Extract<PlanModeFrame, { type: "plan_proposed" }> => f.type === "plan_proposed",
 		)!;
@@ -394,7 +335,7 @@ describe("PlanModeBridge", () => {
 			finalPath: "local://../escape.md",
 		});
 		const result = await resultPromise;
-		expect(result.details.sourceResultDetails?.finalPlanFilePath).toBe("local://fallback-case.md");
+		expect(result.details.title).toBe("fallback-case");
 	});
 
 	it("reject path exits plan mode, broadcasts rejected resolution, and surfaces a rejection result", async () => {

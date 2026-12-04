@@ -5,30 +5,32 @@
  * the deck's WebSocket protocol:
  *
  *   1. Client sends `set_plan_mode {enabled:true}` → `enter()`:
- *      - snapshot active tools, splice in `resolve` if missing
- *      - `setActiveToolsByName(planTools)`
+ *      - no tool is spliced in: the SDK auto-registers the `propose`
+ *        tool in the active set while plan mode is enabled
+ *        (`specialToolCommands`/`specialToolApplies`)
  *      - `setPlanModeState({ enabled, planFilePath, workflow })`
- *      - `setStandingResolveHandler(#handlePlanResolve)`
+ *      - `setPlanProposalHandler(#handlePlanResolve)`
  *      - broadcast `plan_mode_changed{enabled:true}`
  *
  *   2. Agent works under plan-mode restrictions (SDK's
  *      `#enforcePlanModeToolDecision` blocks writes via the system
  *      prompt + tool-decision intercept), writes `local://PLAN.md`,
- *      calls `resolve apply`. The SDK invokes our standing handler
- *      via `runResolveInvocation`.
+ *      calls `propose { title }`. The SDK invokes our standing handler
+ *      via `specialToolCommands` → `peekPlanProposalHandler`.
  *
- *   3. `#handlePlanResolve`'s `apply` callback:
+ *   3. `#handlePlanResolve`:
  *      - validates plan-mode is still active
  *      - reads the plan file via `local://` resolver
  *      - derives a title via `resolvePlanTitle` (handles issue #1179
- *        empty-`extra.title` corner case)
+ *        empty-title corner case)
  *      - broadcasts `plan_proposed` to the deck UI
  *      - **blocks** on a Promise the deck UI settles via
  *        `plan_response` → `respond(proposalId, response)`
  *
  *   4. On approve: write edited content (if any), rename PLAN.md to
- *      the title-derived final path, exit plan mode (restoring the
- *      previous tool set + clearing handler + clearing SDK state),
+ *      the title-derived final path (deck-owned rename — the SDK no
+ *      longer renames the plan file), exit plan mode (clearing the
+ *      proposal handler + clearing SDK state),
  *      and queue the SDK's `planModeApprovedPrompt` as a follow-up
  *      so the next turn executes the plan with full tools.
  *
@@ -36,13 +38,13 @@
  *      message to the agent.
  *
  *   6. On cancel (user toggles plan mode off mid-approval) or session
- *      dispose: reject the pending promise so the resolve tool
+ *      dispose: reject the pending promise so the propose tool
  *      returns with an error the agent can recover from.
  *
  * SDK reference impl: `@oh-my-pi/pi-coding-agent/src/modes/interactive-mode.ts`
- * (`#enterPlanMode`, `#runPlanApprovalResolve`, `#exitPlanMode`,
- * `#approvePlan`).
+ * (`#enterPlanMode`, `#exitPlanMode`, `preparePlanForReview`).
  */
+import * as path from "node:path";
 import * as fs from "node:fs/promises";
 
 import type { AgentSession } from "@oh-my-pi/pi-coding-agent";
@@ -50,10 +52,9 @@ import type { AgentToolResult } from "@oh-my-pi/pi-coding-agent/extensibility/ex
 import { resolveLocalUrlToPath } from "@oh-my-pi/pi-coding-agent/internal-urls";
 import {
 	type PlanApprovalDetails,
-	renameApprovedPlanFile,
 	resolvePlanTitle,
 } from "@oh-my-pi/pi-coding-agent/plan-mode/approved-plan";
-import { type ResolveToolDetails, runResolveInvocation } from "@oh-my-pi/pi-coding-agent/tools/resolve";
+import type { PlanProposalHandler } from "@oh-my-pi/pi-coding-agent/tools/resolve";
 import { ToolError } from "@oh-my-pi/pi-coding-agent/tools/tool-errors";
 import type {
 	PendingPlanApprovalWire,
@@ -67,13 +68,9 @@ import { logger } from "../log.ts";
 
 const log = logger("bridge:plan-mode");
 
-/** Canonical plan file URL. The SDK's `resolve` tool, the TUI, and the
+/** Canonical plan file URL. The SDK's `propose` tool, the TUI, and the
  *  plan-mode system prompt all use this exact path; do not vary per-session. */
 const PLAN_FILE_URL = "local://PLAN.md";
-
-/** Tool the SDK requires for plan-mode submission. Spliced into the active
- *  tool set on enter if it isn't already there. */
-const RESOLVE_TOOL = "resolve";
 
 /** Workflow flavor passed to `setPlanModeState`. MVP only supports
  *  `"parallel"`; `"iterative"` (TUI-only) is explicitly out of scope. */
@@ -140,18 +137,16 @@ interface PendingApproval {
  * spinning up the full SDK.
  */
 export interface PlanModeSessionSurface {
-	getActiveToolNames(): string[];
-	setActiveToolsByName(toolNames: string[]): Promise<void>;
-	setPlanModeState(state: { enabled: boolean; planFilePath: string; workflow: "parallel" | "iterative" } | undefined): void;
-	setStandingResolveHandler(
-		handler: ((input: unknown) => Promise<unknown> | unknown) | null,
+	setPlanModeState(
+		state: { enabled: boolean; planFilePath: string; workflow?: "parallel" | "iterative"; reentry?: boolean } | undefined,
 	): void;
+	setPlanProposalHandler(handler: PlanProposalHandler | null): void;
 	markPlanReferenceSent(): void;
 	readonly isStreaming: boolean;
 	prompt(
 		text: string,
 		options?: { synthetic?: boolean; streamingBehavior?: "steer" | "followUp" },
-	): Promise<void>;
+	): Promise<unknown>;
 }
 
 export interface PlanModeBridgeArgs {
@@ -173,7 +168,6 @@ export class PlanModeBridge {
 	private nextProposalCounter = 1;
 	private enabled = false;
 	private planFilePath: string = PLAN_FILE_URL;
-	private previousTools: string[] = [];
 	private pendingApproval: PendingApproval | undefined;
 	private disposed = false;
 
@@ -251,13 +245,9 @@ export class PlanModeBridge {
 	async enter(): Promise<void> {
 		if (this.disposed || this.enabled) return;
 
-		const previousTools = this.session.getActiveToolNames();
-		const planTools = previousTools.includes(RESOLVE_TOOL)
-			? previousTools
-			: [...previousTools, RESOLVE_TOOL];
-		await this.session.setActiveToolsByName(planTools);
-
-		this.previousTools = previousTools;
+		// No tool is spliced in: the SDK auto-registers the `propose` tool
+		// in the active set while plan mode is enabled (specialToolCommands +
+		// specialToolApplies → `planModeEnabled` in the registry).
 		this.planFilePath = PLAN_FILE_URL;
 		this.enabled = true;
 
@@ -266,7 +256,7 @@ export class PlanModeBridge {
 			planFilePath: this.planFilePath,
 			workflow: PLAN_WORKFLOW,
 		});
-		this.session.setStandingResolveHandler((input) => this.#handlePlanResolve(input));
+		this.session.setPlanProposalHandler((title) => this.#handlePlanResolve(title));
 
 		this.#broadcast({
 			type: "plan_mode_changed",
@@ -279,8 +269,8 @@ export class PlanModeBridge {
 
 	/**
 	 * Exit plan mode. Idempotent. Rejects any pending approval first so the
-	 * standing handler unblocks with a clear error the agent can surface as
-	 * the resolve tool's failure result.
+	 * proposal handler unblocks with a clear error the agent can surface as
+	 * the propose tool's failure result.
 	 *
 	 * `reason` differentiates user-cancel (Shift+Tab off, Reject click) from
 	 * server-side cleanup (session disposed, approve path that already did
@@ -311,17 +301,9 @@ export class PlanModeBridge {
 		}
 
 		if (this.enabled) {
-			if (this.previousTools.length > 0) {
-				try {
-					await this.session.setActiveToolsByName(this.previousTools);
-				} catch (err) {
-					log.warn(`tool restore failed during exit for ${this.sessionId}`, err);
-				}
-			}
-			this.session.setStandingResolveHandler(null);
+			this.session.setPlanProposalHandler(null);
 			this.session.setPlanModeState(undefined);
 			this.enabled = false;
-			this.previousTools = [];
 
 			this.#broadcast({
 				type: "plan_mode_changed",
@@ -372,156 +354,143 @@ export class PlanModeBridge {
 	}
 
 	/**
-	 * Standing resolve handler. The SDK calls this when the agent submits
-	 * `resolve { action: "apply" | "discard", ... }` while plan-mode is
-	 * active. We use the SDK's own `runResolveInvocation` to validate the
-	 * envelope (handles `action="discard"` and grammar-constrained input
-	 * shapes) and shape the result as `AgentToolResult<ResolveToolDetails>`.
+	 * Standing proposal handler. The SDK calls this when the agent submits
+	 * `propose { title }` while plan-mode is active (the tool is
+	 * auto-registered by the registry when plan mode is enabled; our
+	 * `setPlanProposalHandler` wiring surfaces this as the propose
+	 * tool's result). The deck flow — propose in, user decides in the UI,
+	 * rename PLAN.md on approve — mirrors the TUI's `#approvePlan`.
 	 *
-	 * The `apply` callback blocks on the user's `plan_response` reply.
-	 * Returning from it ends the agent's resolve tool with the supplied
+	 * Returning from it ends the agent's propose tool with the supplied
 	 * content + details; the deferred `session.prompt(..., followUp)` then
 	 * starts a fresh turn that executes the approved plan.
 	 */
-	#handlePlanResolve(input: unknown): Promise<AgentToolResult<ResolveToolDetails>> {
-		return runResolveInvocation(input as Parameters<typeof runResolveInvocation>[0], {
-			sourceToolName: "plan_approval",
-			label: "Plan ready for approval",
-			apply: async (_reason, extra) => {
-				if (!this.enabled) {
-					throw new ToolError("Plan mode is not active.");
-				}
+	async #handlePlanResolve(title: string): Promise<AgentToolResult<PlanApprovalDetails>> {
+		if (!this.enabled) {
+			throw new ToolError("Plan mode is not active.");
+		}
 
-				const planContent = await this.#readPlanFile(this.planFilePath);
-				if (planContent === null) {
-					throw new ToolError(
-						`Plan file not found at ${this.planFilePath}. Write the finalized plan before requesting approval.`,
-					);
-				}
+		const planContent = await this.#readPlanFile(this.planFilePath);
+		if (planContent === null) {
+			throw new ToolError(
+				`Plan file not found at ${this.planFilePath}. Write the finalized plan before requesting approval.`,
+			);
+		}
 
-				const normalized = resolvePlanTitle({
-					suppliedTitle: extra?.title,
-					planContent,
-					planFilePath: this.planFilePath,
-				});
-				const suggestedFinalPath = `local://${normalized.fileName}`;
-				const proposalId = this.#allocateProposalId();
-
-				// Block on user approval. Stash the proposal so reconnects can
-				// replay it and a parallel `set_plan_mode(false)` can reject it.
-				const userResponse = await new Promise<PlanApprovalResponse>((resolve, reject) => {
-					this.pendingApproval = {
-						proposalId,
-						planFilePath: this.planFilePath,
-						planContent,
-						suggestedTitle: normalized.title,
-						suggestedFinalPath,
-						resolve,
-						reject,
-					};
-					this.#broadcast({
-						type: "plan_proposed",
-						sessionId: this.sessionId,
-						proposalId,
-						planFilePath: this.planFilePath,
-						planContent,
-						suggestedTitle: normalized.title,
-						suggestedFinalPath,
-					});
-				});
-
-				// Clear pending — anything after this point is post-decision.
-				this.pendingApproval = undefined;
-
-				const planFilePathAtApproval = this.planFilePath;
-
-				if (!userResponse.approved) {
-					this.#broadcast({
-						type: "plan_proposal_resolved",
-						sessionId: this.sessionId,
-						proposalId,
-						outcome: "rejected",
-					});
-					await this.exit("rejected");
-					return {
-						content: [
-							{
-								type: "text" as const,
-								text: "User rejected the plan. Plan mode disabled; do not auto-execute.",
-							},
-						],
-						details: {
-							planFilePath: planFilePathAtApproval,
-							finalPlanFilePath: suggestedFinalPath,
-							title: normalized.title,
-							planExists: true,
-						} satisfies PlanApprovalDetails,
-					};
-				}
-
-				// Approve path: optionally write edited content, rename
-				// PLAN.md → final, exit plan mode, queue the synthetic
-				// approved-prompt for the next turn.
-				let finalContent = planContent;
-				if (typeof userResponse.editedContent === "string") {
-					await this.#writePlanFile(planFilePathAtApproval, userResponse.editedContent);
-					finalContent = userResponse.editedContent;
-				}
-
-				const finalPlanFilePath = sanitizeFinalPath(userResponse.finalPath) ?? suggestedFinalPath;
-
-				await renameApprovedPlanFile({
-					planFilePath: planFilePathAtApproval,
-					finalPlanFilePath,
-					getArtifactsDir: this.getArtifactsDir,
-					getSessionId: this.getSessionId,
-				});
-
-				this.#broadcast({
-					type: "plan_proposal_resolved",
-					sessionId: this.sessionId,
-					proposalId,
-					outcome: "approved",
-				});
-
-				await this.exit("approved");
-
-				this.session.markPlanReferenceSent();
-				const approvedPrompt = renderApprovedPrompt({
-					planContent: finalContent,
-					finalPlanFilePath,
-				});
-
-				// Fire-and-forget: the resolve tool is still streaming at
-				// this point (we haven't returned yet), so the SDK queues
-				// the prompt as followUp and fires it once the current
-				// turn ends. The `synthetic` flag is intentionally absent
-				// — the SDK's queue path doesn't preserve it; we accept
-				// the resulting user-role bubble so the user sees a
-				// visible "execute" handoff. v1.1 may swap to a deferred
-				// turn_end listener if the synthetic distinction matters.
-				void this.session
-					.prompt(approvedPrompt, { streamingBehavior: "followUp" })
-					.catch((err) => {
-						log.warn(`synthetic approved-plan prompt failed for ${this.sessionId}`, err);
-					});
-
-				return {
-					content: [
-						{
-							type: "text" as const,
-							text: `Plan approved. Executing from ${finalPlanFilePath}.`,
-						},
-					],
-					details: {
-						planFilePath: planFilePathAtApproval,
-						finalPlanFilePath,
-						title: stripMdExtension(extractFileName(finalPlanFilePath)),
-						planExists: true,
-					} satisfies PlanApprovalDetails,
-				};
-			},
+		const normalized = resolvePlanTitle({
+			suppliedTitle: title,
+			planContent,
+			planFilePath: this.planFilePath,
 		});
+		const suggestedFinalPath = `local://${normalized.fileName}`;
+		const proposalId = this.#allocateProposalId();
+
+		// Block on user approval. Stash the proposal so reconnects can
+		// replay it and a parallel `set_plan_mode(false)` can reject it.
+		const userResponse = await new Promise<PlanApprovalResponse>((resolve, reject) => {
+			this.pendingApproval = {
+				proposalId,
+				planFilePath: this.planFilePath,
+				planContent,
+				suggestedTitle: normalized.title,
+				suggestedFinalPath,
+				resolve,
+				reject,
+			};
+			this.#broadcast({
+				type: "plan_proposed",
+				sessionId: this.sessionId,
+				proposalId,
+				planFilePath: this.planFilePath,
+				planContent,
+				suggestedTitle: normalized.title,
+				suggestedFinalPath,
+			});
+		});
+
+		// Clear pending — anything after this point is post-decision.
+		this.pendingApproval = undefined;
+
+		const planFilePathAtApproval = this.planFilePath;
+
+		if (!userResponse.approved) {
+			this.#broadcast({
+				type: "plan_proposal_resolved",
+				sessionId: this.sessionId,
+				proposalId,
+				outcome: "rejected",
+			});
+			await this.exit("rejected");
+			return {
+				content: [
+					{
+						type: "text" as const,
+						text: "User rejected the plan. Plan mode disabled; do not auto-execute.",
+					},
+				],
+				details: {
+					planFilePath: planFilePathAtApproval,
+					title: normalized.title,
+					planExists: true,
+				} satisfies PlanApprovalDetails,
+			};
+		}
+
+		// Approve path: optionally write edited content, rename
+		// PLAN.md → final, exit plan mode, queue the synthetic
+		// approved-prompt for the next turn.
+		let finalContent = planContent;
+		if (typeof userResponse.editedContent === "string") {
+			await this.#writePlanFile(planFilePathAtApproval, userResponse.editedContent);
+			finalContent = userResponse.editedContent;
+		}
+
+		const finalPlanFilePath = sanitizeFinalPath(userResponse.finalPath) ?? suggestedFinalPath;
+
+		await this.#renamePlanFile(planFilePathAtApproval, finalPlanFilePath);
+
+		this.#broadcast({
+			type: "plan_proposal_resolved",
+			sessionId: this.sessionId,
+			proposalId,
+			outcome: "approved",
+		});
+
+		await this.exit("approved");
+
+		this.session.markPlanReferenceSent();
+		const approvedPrompt = renderApprovedPrompt({
+			planContent: finalContent,
+			finalPlanFilePath,
+		});
+
+		// Fire-and-forget: the propose tool is still streaming at
+		// this point (we haven't returned yet), so the SDK queues
+		// the prompt as followUp and fires it once the current
+		// turn ends. The `synthetic` flag is intentionally absent
+		// — the SDK's queue path doesn't preserve it; we accept
+		// the resulting user-role bubble so the user sees a
+		// visible "execute" handoff. v1.1 may swap to a deferred
+		// turn_end listener if the synthetic distinction matters.
+		void this.session
+			.prompt(approvedPrompt, { streamingBehavior: "followUp" })
+			.catch((err) => {
+				log.warn(`synthetic approved-plan prompt failed for ${this.sessionId}`, err);
+			});
+
+		return {
+			content: [
+				{
+					type: "text" as const,
+					text: `Plan approved. Executing from ${finalPlanFilePath}.`,
+				},
+			],
+			details: {
+				planFilePath: planFilePathAtApproval,
+				title: stripMdExtension(extractFileName(finalPlanFilePath)),
+				planExists: true,
+			} satisfies PlanApprovalDetails,
+		};
 	}
 
 	async #readPlanFile(planFilePath: string): Promise<string | null> {
@@ -543,6 +512,27 @@ export class PlanModeBridge {
 			getSessionId: this.getSessionId,
 		});
 		await fs.writeFile(fsPath, content, "utf-8");
+	}
+
+	/**
+	 * Deck-owned rename PLAN.md → final. The SDK no longer does this on
+	 * plan approval (the 15.1.7 `renameApprovedPlanFile` is gone in
+	 * 19.4.2) — the deck keeps the rename because its UI (Client
+	 * `plan_response.finalPath`) still edits the destination before
+	 * approving.
+	 */
+	async #renamePlanFile(planFilePath: string, finalPlanFilePath: string): Promise<void> {
+		if (planFilePath === finalPlanFilePath) return;
+		const sourcePath = resolveLocalUrlToPath(planFilePath, {
+			getArtifactsDir: this.getArtifactsDir,
+			getSessionId: this.getSessionId,
+		});
+		const destPath = resolveLocalUrlToPath(finalPlanFilePath, {
+			getArtifactsDir: this.getArtifactsDir,
+			getSessionId: this.getSessionId,
+		});
+		await fs.mkdir(path.dirname(destPath), { recursive: true });
+		await fs.rename(sourcePath, destPath);
 	}
 
 	#allocateProposalId(): string {

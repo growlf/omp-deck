@@ -20,9 +20,10 @@
  *   - `@oh-my-pi/pi-coding-agent/src/modes/acp/acp-agent.ts` (ACP bridge)
  */
 import type {
+	AutocompleteProviderFactory,
 	ExtensionUIContext,
 	ExtensionUIDialogOptions,
-	ExtensionUiComponentFactory,
+	ExtensionUiFactory,
 	ExtensionWidgetContent,
 	ExtensionWidgetOptions,
 	TerminalInputHandler,
@@ -195,6 +196,16 @@ export class ExtensionUIBridge implements ExtensionUIContext {
 		log.info(`ui.notify [${type ?? "info"}]: ${message}`);
 	}
 
+	rerenderMessage(_timestamp: number): void {}
+
+	refreshTranscript(_ids: readonly string[]): void {}
+
+	getLinkClicksAvailable(): boolean {
+		return false;
+	}
+
+	addAutocompleteProvider(_factory: AutocompleteProviderFactory): void {}
+
 	onTerminalInput(_handler: TerminalInputHandler): () => void {
 		return () => {};
 	}
@@ -205,9 +216,9 @@ export class ExtensionUIBridge implements ExtensionUIContext {
 
 	setWidget(_key: string, _content: ExtensionWidgetContent, _options?: ExtensionWidgetOptions): void {}
 
-	setFooter(_factory: ExtensionUiComponentFactory | undefined): void {}
+	setFooter(_factory: ExtensionUiFactory | undefined): void {}
 
-	setHeader(_factory: ExtensionUiComponentFactory | undefined): void {}
+	setHeader(_factory: ExtensionUiFactory | undefined): void {}
 
 	setTitle(_title: string): void {}
 
@@ -223,8 +234,6 @@ export class ExtensionUIBridge implements ExtensionUIContext {
 	getEditorText(): string {
 		return "";
 	}
-
-	setEditorComponent(_factory: unknown): void {}
 
 	get theme(): never {
 		// Extensions that read `ctx.ui.theme` in the deck context need to be

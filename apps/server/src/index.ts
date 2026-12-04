@@ -19,7 +19,7 @@ import { primeUpdateCheckOnBoot } from "./update-check.ts";
 import { buildRouter } from "./routes.ts";
 import { WsHub, type ConnectionData } from "./ws.ts";
 import { MarketplaceService } from "./marketplace-service.ts";
-import { getThemeByName, setThemeInstance } from "@oh-my-pi/pi-coding-agent/modes/theme/theme";
+import { setTheme } from "@oh-my-pi/pi-coding-agent/ui/theme/service";
 import { SkillsService } from "./skills-service.ts";
 import { startSkillsWatcher } from "./skills-watcher.ts";
 import { KbService, resolveKbRoot } from "./kb-service.ts";
@@ -72,15 +72,13 @@ async function main(): Promise<void> {
 
 	openDb({ path: config.dbPath });
 
-	// Initialize the SDK's global `theme` so tools that reference symbols
-	// (e.g. ask -> getDoneOptionLabel -> `theme.status.success`) don't throw
-	// "undefined is not an object (evaluating 'theme.status')" when invoked
-	// from the deck. `dark` is a built-in theme JSON so no filesystem touch.
-	// Without this the `ask` tool fails at the first `askSingleQuestion`
+	// Initialize the SDK's theme service so tools that reference symbols
+	// (e.g. ask -> `currentTheme().symbols.symbol("status.success")`) don't
+	// throw when invoked from the deck. `dark` is a built-in theme JSON so
+	// no filesystem touch. Without this the `ask` tool fails at the first
 	// call, even though the deck UI doesn't render any SDK glyphs.
 	try {
-		const darkTheme = await getThemeByName("dark");
-		if (darkTheme) setThemeInstance(darkTheme);
+		await setTheme("dark");
 	} catch (err) {
 		log.warn(`SDK theme init failed; ask tool labels may not render`, err);
 	}

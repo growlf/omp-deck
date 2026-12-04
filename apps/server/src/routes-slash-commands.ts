@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 
 import { Hono } from "hono";
-import { ACP_BUILTIN_SLASH_COMMANDS } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
+import { ACP_BUILTIN_RESERVED_NAMES } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
 import { BUILTIN_SLASH_COMMAND_DEFS } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 import type {
 	ListSlashCommandsResponse,
@@ -165,7 +165,7 @@ function parseFrontmatter(text: string): {
  */
 function loadBuiltinSlashCommands(): SlashCommand[] {
 	const out: SlashCommand[] = [];
-	const acpEnabled = new Set<string>(ACP_BUILTIN_SLASH_COMMANDS.map((c) => c.name));
+	const acpEnabled: ReadonlySet<string> = ACP_BUILTIN_RESERVED_NAMES;
 	for (const def of BUILTIN_SLASH_COMMAND_DEFS) {
 		// Skip TUI-only commands (selectors, wizards) — they'd land in the
 		// picker as dead entries that fall through to the model as plain text.
