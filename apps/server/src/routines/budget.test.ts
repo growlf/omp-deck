@@ -1,6 +1,6 @@
 /**
  * Regression tests for the budget enforcer's cost estimate. Pins the
- * local-runtime (free, loopback) prefix rule and the default (sonnet-tier)
+ * local-runtime provider-prefix rule and the default (sonnet-tier)
  * fallback for anything else.
  */
 
@@ -20,6 +20,10 @@ describe("costMicros — local runtimes (prefix rule)", () => {
 			"vllm/test-model",
 			"llama.cpp/test-model",
 			"ollama/test-model:high", // thinking-suffix variant
+			"ollama:test-model",
+			"lmstudio:test-model",
+			"vllm:test-model",
+			"llama.cpp:test-model",
 		];
 		for (const model of localIds) {
 			expect(costMicros(model, TOKENS_IN, TOKENS_OUT)).toBe(0);

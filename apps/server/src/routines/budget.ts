@@ -48,9 +48,13 @@ const PRICES_PER_MILLION: Record<string, { input: number; output: number }> = {
  */
 const LOCAL_RUNTIME_PREFIXES: readonly string[] = [
 	"ollama/",
+	"ollama:",
 	"lmstudio/",
+	"lmstudio:",
 	"vllm/",
+	"vllm:",
 	"llama.cpp/",
+	"llama.cpp:",
 ];
 
 function isLocalRuntimeModel(model: string): boolean {
