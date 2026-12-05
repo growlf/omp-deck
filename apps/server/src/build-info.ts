@@ -29,6 +29,10 @@ export interface BuildInfo {
 	readonly version: string;
 	/** Build commit SHA, or null if unresolvable. */
 	readonly buildSha: string | null;
+	/** Tag or short-commit ref for the build (e.g. "v0.6.1" or "be2b07e"), or null. */
+	readonly buildRef: string | null;
+	/** `@oh-my-pi/pi-coding-agent` ("omp") SDK version in use. */
+	readonly ompVersion: string;
 }
 
 function resolveBuildSha(): string | null {
@@ -72,10 +76,57 @@ function resolveBuildSha(): string | null {
 	return null;
 }
 
+function resolveBuildRef(): string | null {
+	// Best-effort "the running omp-deck version" for display: a tag when one
+	// exists, otherwise the short commit. `--always` falls back to the short
+	// SHA when no tag matches; `--abbrev=7` keeps the pill compact.
+	try {
+		const here = path.dirname(fileURLToPath(import.meta.url));
+		const repoRoot = path.resolve(here, "..", "..", "..");
+		const proc = Bun.spawnSync({
+			cmd: ["git", "describe", "--tags", "--abbrev=7", "--always"],
+			cwd: repoRoot,
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		if (proc.exitCode === 0) {
+			const ref = new TextDecoder().decode(proc.stdout).trim();
+			if (ref) return ref;
+		}
+	} catch {
+		// git not on PATH or not a repo — accept null
+	}
+	return null;
+}
+
+function resolveOmpVersion(): string {
+	// The SDK version is not re-exported as a deck constant, so read the SDK's
+	// own package.json by walking up to the nearest node_modules — the same
+	// strategy build-info already uses for .buildinfo, no import-time side
+	// effects (keeps unit tests light).
+	const here = path.dirname(fileURLToPath(import.meta.url));
+	let dir = here;
+	for (let depth = 0; depth < 8; depth++) {
+		try {
+			const pkgPath = path.join(dir, "node_modules", "@oh-my-pi", "pi-coding-agent", "package.json");
+			const pkg: unknown = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
+			if (pkg && typeof pkg === "object" && "version" in pkg && typeof pkg.version === "string" && pkg.version.length > 0) return pkg.version;
+		} catch {
+			// no node_modules here — keep walking up
+		}
+		const parent = path.dirname(dir);
+		if (parent === dir) break;
+		dir = parent;
+	}
+	return "0.0.0";
+}
+
 const SERVER_STARTED_AT = new Date().toISOString();
 const SERVER_STARTED_MS = Date.now();
 const VERSION = (packageJson as { version?: string }).version ?? "0.0.0";
 const BUILD_SHA = resolveBuildSha();
+const BUILD_REF = resolveBuildRef();
+const OMP_VERSION = resolveOmpVersion();
 
 /** Snapshot the build/identity info. Stable across the process lifetime. */
 export function getBuildInfo(): BuildInfo {
@@ -84,6 +135,8 @@ export function getBuildInfo(): BuildInfo {
 		pid: process.pid,
 		version: VERSION,
 		buildSha: BUILD_SHA,
+		buildRef: BUILD_REF,
+		ompVersion: OMP_VERSION,
 	};
 }
 

@@ -104,6 +104,8 @@ export function buildRouter(
 			serverStartedAt: info.serverStartedAt,
 			version: info.version,
 			buildSha: info.buildSha,
+			buildRef: info.buildRef,
+			ompVersion: info.ompVersion,
 			uptimeSecs: getUptimeSecs(),
 		});
 	});

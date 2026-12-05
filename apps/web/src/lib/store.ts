@@ -149,7 +149,9 @@ interface StoreState {
 		pid: number;
 		uptimeSecs: number;
 		buildSha: string | null;
+		buildRef: string | null;
 		version: string;
+		ompVersion: string;
 	} | null;
 
 	/**
@@ -703,7 +705,9 @@ function handleFrame(
 					pid: frame.pid,
 					uptimeSecs: frame.uptimeSecs,
 					buildSha: frame.buildSha,
+					buildRef: frame.buildRef,
 					version: frame.version,
+					ompVersion: frame.ompVersion,
 				},
 			}));
 			return;
