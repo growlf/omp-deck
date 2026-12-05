@@ -19,8 +19,10 @@ describe("appendAudit", () => {
 		appendAudit({ action: "login_success", path: "/login", detail: "session:abc" }, dir);
 		const file = path.join(dir, "session-audit.log");
 		expect(fs.existsSync(file)).toBe(true);
-		const mode = fs.statSync(file).mode & 0o777;
-		expect(mode).toBe(0o600);
+		if (process.platform !== "win32") {
+			const mode = fs.statSync(file).mode & 0o777;
+			expect(mode).toBe(0o600);
+		}
 		const lines = fs.readFileSync(file, "utf8").trim().split("\n");
 		expect(lines).toHaveLength(1);
 		const line = JSON.parse(lines[0] ?? "{}");
@@ -41,7 +43,9 @@ describe("appendAudit", () => {
 		const file = path.join(dir, "session-audit.log");
 		fs.writeFileSync(file, "", { mode: 0o644 });
 		appendAudit({ action: "a", path: "/x" }, dir);
-		expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+		if (process.platform !== "win32") {
+			expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+		}
 	});
 });
 
