@@ -52,6 +52,10 @@ describe("WsHub heartbeat", () => {
 			expect(typeof f.timestamp).toBe("string");
 			// buildSha is null when no git / no env / no .buildinfo — accept either.
 			expect(f.buildSha === null || typeof f.buildSha === "string").toBe(true);
+			// buildRef is null only when git describe fails — accept either.
+			expect(f.buildRef === null || typeof f.buildRef === "string").toBe(true);
+			// ompVersion is always a string (package.json version or "0.0.0" fallback).
+			expect(typeof f.ompVersion).toBe("string");
 		} finally {
 			hub.dispose();
 			unsubscribe();

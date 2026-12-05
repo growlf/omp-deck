@@ -1186,7 +1186,9 @@ export type ServerFrame =
 			pid: number;
 			uptimeSecs: number;
 			buildSha: string | null;
+			buildRef: string | null;
 			version: string;
+			ompVersion: string;
 			timestamp: string;
 	  }
 	/**

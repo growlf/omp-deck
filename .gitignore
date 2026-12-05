@@ -75,6 +75,13 @@ apps/web/ssl/
 .omp/*
 # ...keep the workspace-UI agents trackable (the plan tree's .omp/agents/*.md)
 !.omp/agents/
+# ...keep the worktree-only strict-main allowlist trackable (shared project policy);
+# machine-local siblings (session-start-check, post/session-note) stay untracked.
+!.omp/hooks/
+!.omp/hooks/pre/
+.omp/hooks/post/
+.omp/hooks/pre/session-start-check.js
+!.omp/hooks/pre/worktree-guard.js
 
 # Reconcile scratch dir (local, untracked)
 .reconcile/

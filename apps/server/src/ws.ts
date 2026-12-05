@@ -41,7 +41,9 @@ export class WsHub {
 				pid: info.pid,
 				uptimeSecs: getUptimeSecs(),
 				buildSha: info.buildSha,
+				buildRef: info.buildRef,
 				version: info.version,
+				ompVersion: info.ompVersion,
 				timestamp: new Date().toISOString(),
 			});
 		}, HEARTBEAT_INTERVAL_MS);
