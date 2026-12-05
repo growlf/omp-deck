@@ -247,7 +247,7 @@ export class WsHub {
 		opts.streamingBehavior = frame.streamingBehavior ?? "followUp";
 		if (frame.images && frame.images.length > 0) opts.images = frame.images;
 		this.bridge.bumpActivity(frame.sessionId);
-		auditEvent({ action: "command.executed", path: "/ws", detail: `session:${frame.sessionId}` });
+		auditEvent({ action: "command.submitted", path: "/ws", detail: `session:${frame.sessionId}` });
 		const sendError = (err: unknown): void => {
 			send(ws, {
 				type: "error",

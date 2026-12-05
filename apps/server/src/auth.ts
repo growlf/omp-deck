@@ -45,7 +45,8 @@ export function verifyPassword(candidate: string, configured: string): boolean {
 	return timingSafeEqual(a, b);
 }
 
-/** Sliding-window in-memory rate limiter — a shared counter (single-user app). */
+/** Sliding-window in-memory rate limiter — a shared counter (single-user app).
+ * The clock is injectable so tests can assert window/lock semantics. */
 export class LoginRateLimiter {
 	private attempts: number[] = [];
 	private lockedUntil = 0;
@@ -54,19 +55,20 @@ export class LoginRateLimiter {
 		private readonly maxFailures: number = 5,
 		private readonly windowMs: number = 5 * 60 * 1000,
 		private readonly lockMs: number = 5 * 60 * 1000,
+		private readonly now: () => number = Date.now,
 	) {}
 
 	get locked(): boolean {
-		return this.lockedUntil > Date.now();
+		return this.lockedUntil > this.now();
 	}
 
 	get remainingLockMs(): number {
-		return Math.max(0, this.lockedUntil - Date.now());
+		return Math.max(0, this.lockedUntil - this.now());
 	}
 
 	/** Records one failure. Call on every wrong password. */
 	fail(): void {
-		const now = Date.now();
+		const now = this.now();
 		this.attempts = this.attempts.filter((t) => now - t < this.windowMs);
 		this.attempts.push(now);
 		if (this.attempts.length >= this.maxFailures) {
@@ -97,17 +99,19 @@ export function sessionCookieHeader(token: string, expiresAtUnixMs: number, secu
 	return attrs.join("; ");
 }
 
-/** Extract the session token from a Cookie header. Never logs the token. */
+/** Extract the session token from a Cookie header. Never logs the token.
+ * Duplicate session cookies: the LAST valid value wins (most recent write). */
 export function readSessionToken(cookieHeader: string | null): string | null {
 	if (!cookieHeader) return null;
+	let found: string | null = null;
 	for (const part of cookieHeader.split(";")) {
 		const eq = part.indexOf("=");
 		if (eq < 0) continue;
 		if (part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
 		const v = part.slice(eq + 1).trim();
-		return v.length > 0 ? v : null;
+		if (v.length > 0) found = v;
 	}
-	return null;
+	return found;
 }
 
 export const AUTH_PAGE_TEMPLATE = `<!doctype html>

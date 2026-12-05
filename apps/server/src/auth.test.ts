@@ -36,6 +36,21 @@ describe("sessions", () => {
 		expect(verifySessionToken(tampered, PW, now)).toBe(false);
 	});
 
+	test("token boundary: expiresAt == now is accepted (not yet expired)", () => {
+		const now = Date.now();
+		const token = issueSessionToken(PW, now, 0);
+		expect(verifySessionToken(token, PW, now)).toBe(true);
+		expect(verifySessionToken(token, PW, now + 1)).toBe(false);
+	});
+
+	test("verify fails for a token whose expiry segment is tampered", () => {
+		const now = Date.now();
+		const token = issueSessionToken(PW, now);
+		const sig = token.split(".")[1] ?? "";
+		const tampered = `${now + 60_000}.${sig}`; // future expiry, ORIGINAL signature
+		expect(verifySessionToken(tampered, PW, now)).toBe(false);
+	});
+
 	test("verify fails for malformed token", () => {
 		expect(verifySessionToken("garbage", PW)).toBe(false);
 		expect(verifySessionToken("", PW)).toBe(false);
@@ -64,6 +79,30 @@ describe("passwords", () => {
 });
 
 describe("login rate limiter", () => {
+	test("failures older than the window are forgotten", () => {
+		let t = 1_000_000;
+		const limiter = new LoginRateLimiter(3, 1000, 1000, () => t);
+		limiter.fail(); // t=1_000_000
+		t += 600;
+		limiter.fail(); // t=1_000_600 — within window
+		t += 1400; // t=1_002_000 — first failure forgotten (1200ms old > 1000ms window)
+		limiter.fail(); // within window → attempts=[600] → count 2 < 3
+		expect(limiter.allowed).toBe(true);
+	});
+
+	test("lock expires after lockMs and the limiter reopens", () => {
+		let t = 1_000_000;
+		const limiter = new LoginRateLimiter(3, 60_000, 1000, () => t);
+		limiter.fail();
+		limiter.fail();
+		limiter.fail(); // locked at t=1_000_000 (lock until now+1000)
+		expect(limiter.allowed).toBe(false);
+		t += 500;
+		expect(limiter.allowed).toBe(false); // still locked
+		t += 600; // t=1_001_100 > now+1000 → reopened
+		expect(limiter.allowed).toBe(true);
+	});
+
 	test("allowed initially, then locked after max failures", () => {
 		const limiter = new LoginRateLimiter(3, 60_000, 60_000);
 		expect(limiter.allowed).toBe(true);
@@ -91,6 +130,10 @@ describe("session cookie", () => {
 		const secure = sessionCookieHeader(token, expiresAt, true);
 		expect(secure).toContain("Secure");
 		expect(secure).not.toContain("Domain=");
+	});
+
+	test("duplicate session cookies: LAST value wins", () => {
+		expect(readSessionToken(`omp-deck-session=first; omp-deck-session=second`)).toBe("second");
 	});
 
 	test("readSessionToken parses cookie", () => {

@@ -19,13 +19,26 @@ export interface AuditEvent {
  */
 let configuredDir: string | undefined;
 
+/** Configure the module sink once at startup. Unconfigured = no-op. */
 export function configureAudit(dir: string): void {
 	configuredDir = dir;
 }
 
+/** Retention trim runs at most once per interval — bounded I/O, no per-event rewrite. */
+const TRIM_INTERVAL_MS = 60 * 1000;
+
+let lastTrimAt = 0;
+
 export function auditEvent(event: AuditEvent): void {
 	if (!configuredDir) return;
 	appendAudit(event, configuredDir);
+	// Refresh retention on write (throttled), not only on successful login,
+	// so the log stays bounded during heavy activity between logins.
+	const now = Date.now();
+	if (now - lastTrimAt >= TRIM_INTERVAL_MS) {
+		lastTrimAt = now;
+		trimAuditLog(configuredDir);
+	}
 }
 
 export function appendAudit(event: AuditEvent, dataDir: string): void {

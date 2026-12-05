@@ -16,22 +16,32 @@ omp-deck ships with an **opt-in authentication gate**. Set `OMP_DECK_AUTH_PASSWO
 Set `OMP_DECK_AUTH_PASSWORD` in `.env` (compose-level) or in the container
 environment. With it set:
 
-- The sign-in page at `/login` is the only public path — a single shared
-  password, one form, no accounts or usernames (single-user self-hosted app).
+- The sign-in page at `/login` is the only public path besides `/api/health`
+  — a single shared password, one form, no accounts or usernames
+  (single-user self-hosted app). `/api/health` is a minimal public probe
+  (`ok`/`version`/`uptimeSecs`, no host paths or process identity) for the
+  compose healthcheck.
 - A successful login issues a signed session cookie
   (`omp-deck-session`, `Path=/`, `HttpOnly`, `SameSite=Strict`, `Max-Age=12h`,
   `Secure` when TLS is in play). The cookie carries only an expiry timestamp
   and an HMAC signature — never the password.
-- Everything else — `/api/*`, `/ws`, `/uploads/*`, the SPA — requires a valid
+- Everything else — `/api/*`, `/ws`, `/uploads/*`, and the web static assets — requires a valid
   cookie. Unauthorized `/api/*` returns 401 JSON; `/uploads/*` 404s;
   `/ws` rejects the handshake; pages redirect to `/login`.
 - Failed logins are rate-limited (5 failures in a 5-minute window → 5-minute
-  lock) and logged to the audit log. `/health` stays public — it is what the
-  compose healthcheck probes (`/api/health`).
-- Login failures, lockouts, successes and command executions are appended to
-  `<OMP_DECK_DATA_DIR>/session-audit.log` (JSONL, `mode 0600`, 10 MiB
-  retention — newest lines kept). Never the password, the cookie, or raw
-  tokens — only `action`, `path`, and a short `detail`.
+  lock) and logged to the audit log. The limiter is shared across all
+  callers — a LAN neighbor who repeatedly fails login can lock out the
+  legitimate user (it resets on restart anyway). The `/api/health` route is
+  what the compose healthcheck probes — it stays public with a deliberately
+  minimal payload.
+- Login failures, lockouts, successes, command submissions, session
+  create/resume and routine triggers are appended to
+  `<dir of OMP_DECK_DB_PATH>/session-audit.log` (JSONL, `mode 0600`, 10 MiB
+  retention — newest lines kept, trimmed on write (at most once per minute)).
+  Never the password, the cookie, or raw tokens — only `action`, `path`, and
+  a short `detail`. Note the audit log lives where the SQLite database does
+  (`<dir of OMP_DECK_DB_PATH>`), not in `OMP_DECK_DATA_DIR` — they coincide
+  in the compose setup, which points both at `/data/omp-deck`.
 - The gate runs at the HTTP edge (the Bun server), so it covers the API and
   the WebSocket path — opening a session or firing a command from any client
   goes through it. The web half (Vite, port 5173) is a separate process, so
