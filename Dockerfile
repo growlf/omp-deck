@@ -42,6 +42,12 @@ COPY --chown=1000:1000 apps/web apps/web
 
 # OMP_DECK_WEB_DIST stays empty — the server serves no prebuilt bundle;
 # Vite owns the web half on OMP_DECK_WEB_PORT.
+# OMP_DECK_HOST is intentionally 0.0.0.0 inside the container: the published
+# port (-p 127.0.0.1:8788:8788) is what keeps the host-side exposure loopback-
+# only. The compose default (127.0.0.1) enforces the same posture for the
+# host-networking path; this image must not bind loopback inside the container
+# or the published port becomes unreachable. Set OMP_DECK_AUTH_PASSWORD (or a
+# proxy) to expose beyond loopback.
 ENV OMP_DECK_WEB_DIST="" \
     OMP_DECK_HOST=0.0.0.0 \
     OMP_DECK_PORT=8788 \

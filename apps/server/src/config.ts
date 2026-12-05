@@ -25,6 +25,12 @@ export interface Config {
 	 * usual opt-in.
 	 */
 	autoStartCommand: string | null;
+	/**
+	 * Single shared credential for the HTTP edge gate (issue #6). When unset,
+	 * the gate is off — the server is open like today, and a startup warning
+	 * fires when the bind is not loopback. Set this to require a login.
+	 */
+	authPassword?: string;
 }
 
 export function parseInt10(value: string | undefined, fallback: number): number {
@@ -114,5 +120,6 @@ export function loadConfig(): Config {
 		// is the prompt to fire (typically /start, backed by
 		// ~/.omp/agent/commands/start.md).
 		autoStartCommand: parseAutoStart(process.env.OMP_DECK_AUTO_START),
+		authPassword: process.env.OMP_DECK_AUTH_PASSWORD?.trim() || undefined,
 	};
 }

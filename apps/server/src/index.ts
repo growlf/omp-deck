@@ -14,6 +14,20 @@ import { RoutinesRunner } from "./routines-runner.ts";
 import { closeDb, openDb } from "./db/index.ts";
 import { loadConfig } from "./config.ts";
 import { logger } from "./log.ts";
+import {
+	readSessionToken,
+	verifySessionToken,
+	LoginRateLimiter,
+} from "./auth.ts";
+import { handleLoginRequest } from "./login.ts";
+import { configureAudit, auditEvent } from "./audit.ts";
+import { getBuildInfo, getUptimeSecs } from "./build-info.ts";
+import {
+	gateBlockResponse,
+	isLoopbackHost,
+	isPublicPath,
+	minimalHealthPayload,
+} from "./gate.ts";
 import { resolveBunExecutable } from "./runtime-bun.ts";
 import { primeUpdateCheckOnBoot } from "./update-check.ts";
 import { buildRouter } from "./routes.ts";
@@ -150,12 +164,70 @@ async function main(): Promise<void> {
 		}
 	}
 
+
+	// HTTP edge gate (issue #6, Option A). When OMP_DECK_AUTH_PASSWORD is
+	// set, every path requires a signed session cookie — /api, /ws,
+	// /uploads — and the landing/static path 303-redirects to the login form.
+	// Unset = gate off (current behavior); a warning is logged below when the
+	// bind is not loopback.
+	const authEnabled = !!config.authPassword;
+	const dataDir = path.dirname(config.dbPath);
+	configureAudit(dataDir);
+	const loopback = isLoopbackHost(config.host);
+	if (!authEnabled && !loopback) {
+		log.warn(
+			`OMP_DECK_HOST=${config.host} WITHOUT OMP_DECK_AUTH_PASSWORD — server is reachable beyond loopback with no login gate. Set OMP_DECK_AUTH_PASSWORD or bind 127.0.0.1.`,
+		);
+	} else if (authEnabled && !loopback) {
+		log.info(`auth gate ENABLED — serving on ${config.host}:${config.port}`);
+	}
+	const loginLimiter = new LoginRateLimiter(5, 5 * 60_000, 5 * 60_000);
+	function audit(event: { action: string; path?: string; detail?: string }): void {
+		auditEvent(event);
+	}
+	function isAuthorized(req: Request): boolean {
+		if (!authEnabled) return true;
+		const token = readSessionToken(req.headers.get("cookie"));
+		if (!token) return false;
+		return verifySessionToken(token, config.authPassword as string);
+	}
+	async function handleLogin(req: Request): Promise<Response> {
+		return handleLoginRequest(req, {
+			expectedPassword: config.authPassword as string,
+			limiter: loginLimiter,
+			secureCookies: !!tlsOpts,
+			audit,
+		});
+	}
+
 	server = Bun.serve<ConnectionData>({
 		hostname: config.host,
 		port: config.port,
 		tls: tlsOpts,
-		fetch(req, srv) {
+		async fetch(req, srv) {
 			const url = new URL(req.url);
+
+			// Public paths come BEFORE the gate. /api/health is a minimal probe
+			// (no paths, pids, or build identity); /login is the sign-in page and
+			// only exists when the gate is ON. Everything else requires a session.
+			const publicPath = isPublicPath(url.pathname, authEnabled);
+			if (publicPath === "health") {
+				const info = getBuildInfo();
+				return new Response(JSON.stringify(minimalHealthPayload(info, getUptimeSecs())), {
+					status: 200,
+					headers: { "content-type": "application/json", "cache-control": "no-store" },
+				});
+			}
+			if (publicPath === "login") {
+				return await handleLogin(req);
+			}
+
+			// Gate (issue #6, Option A): require a signed session cookie before
+			// anything else. Landing/static 303 → /login; /api returns JSON 401;
+			// /uploads 404 (no path leak); /ws returns 401 so the WebSocket
+			// handshake never completes.
+			const denied = gateBlockResponse(url.pathname, isAuthorized(req));
+			if (denied) return denied;
 
 			if (url.pathname === "/ws") {
 				const data = ws.createConnectionData();

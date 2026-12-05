@@ -13,7 +13,8 @@ import { isPrimaryCheckout, listWorktrees, primaryCheckoutWarning } from "./work
 
 import type { Config } from "./config.ts";
 import { logger } from "./log.ts";
-import { getBuildInfo, getUptimeSecs } from "./build-info.ts";
+import { auditEvent } from "./audit.ts";
+import { getBuildInfo } from "./build-info.ts";
 import { getUpdateCheck } from "./update-check.ts";
 import type { AgentBridge, SessionHandle } from "./bridge/types.ts";
 import fs from "node:fs";
@@ -93,22 +94,6 @@ export function buildRouter(
 	opts: { restartServer?: () => RestartServerResponse } = {},
 ): Hono {
 	const app = new Hono();
-
-	app.get("/health", (c) => {
-		const info = getBuildInfo();
-		return c.json({
-			ok: true,
-			pid: info.pid,
-			defaultCwd: config.defaultCwd,
-			extraWorkspaces: config.extraWorkspaces,
-			serverStartedAt: info.serverStartedAt,
-			version: info.version,
-			buildSha: info.buildSha,
-			buildRef: info.buildRef,
-			ompVersion: info.ompVersion,
-			uptimeSecs: getUptimeSecs(),
-		});
-	});
 
 	app.get("/version", async (c) => {
 		const info = getBuildInfo();
@@ -215,6 +200,11 @@ export function buildRouter(
 			} catch (err) {
 				log.warn(`worktree guard failed`, { err: String(err) });
 			}
+			auditEvent({
+				action: body.resumeFromPath ? "session.resumed" : "session.created",
+				path: "/api/sessions",
+				detail: `session:${handle.sessionId}`,
+			});
 			return c.json(resp);
 		} catch (err) {
 			log.error(`createSession failed`, err);

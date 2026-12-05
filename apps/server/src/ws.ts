@@ -4,6 +4,7 @@ import type { ClientFrame, ServerFrame } from "@omp-deck/protocol";
 import type { AgentBridge } from "./bridge/types.ts";
 import { broadcastBus } from "./broadcast-bus.ts";
 import { logger } from "./log.ts";
+import { auditEvent } from "./audit.ts";
 import { getBuildInfo, getUptimeSecs } from "./build-info.ts";
 const log = logger("ws");
 
@@ -246,6 +247,7 @@ export class WsHub {
 		opts.streamingBehavior = frame.streamingBehavior ?? "followUp";
 		if (frame.images && frame.images.length > 0) opts.images = frame.images;
 		this.bridge.bumpActivity(frame.sessionId);
+		auditEvent({ action: "command.submitted", path: "/ws", detail: `session:${frame.sessionId}` });
 		const sendError = (err: unknown): void => {
 			send(ws, {
 				type: "error",

@@ -92,7 +92,7 @@ cd omp-deck
 docker compose up -d --build
 ```
 
-Open <http://127.0.0.1:5173> — web (Vite) on `5173`, API server on `8788` (both served on the host's interfaces via host networking — **no ports published**). Prod sets `OMP_DECK_HOST=0.0.0.0`, so the server is reachable from every interface; the image has no auth of its own — set `OMP_DECK_HOST=127.0.0.1` (or front it with a proxy/SSH tunnel) if you do not want it reachable beyond loopback. Defaults:
+Open <http://127.0.0.1:5173> — web (Vite) on `5173`, API server on `8788` (both served on the host's interfaces via host networking — **no ports published**). The default compose file binds `127.0.0.1` (loopback only); set `OMP_DECK_HOST=0.0.0.0` in `.env` to expose it beyond loopback — and then set `OMP_DECK_AUTH_PASSWORD` (below) or front it with a proxy/authenticator at the same time. Defaults:
 host bind-mounts `./kb` (markdown root), `./data` (SQLite + managed state —
 the container's `/data/omp-deck/.env` is the deck's managed state), `./skills`
 (your skills library), `./agent/{agents,commands,sessions,blobs,skills}`
@@ -103,8 +103,10 @@ browse-only via the workspace picker). Copy
 override the host bind-mounts (`OMP_DECK_KB_HOST`, `OMP_DECK_DATA`,
 `OMP_DECK_PROJECTS_BASE_DIR`, `OMP_DECK_WORKSPACE`) and the provider keys. Ports,
 log level, and in-container bind host are hardcoded in `docker-compose.yml`
-(`8788`/`5173`, `info`, `0.0.0.0` in-container); the host binding is not
-published — host networking means the server binds directly to host interfaces.
+(`8788`/`5173`, `info`, `0.0.0.0` in-container — the Dockerfile's default, so a
+published port such as `-p 127.0.0.1:8788:8788` keeps host exposure loopback-only);
+the host binding is not published — host networking means the server binds
+directly to host interfaces.
 
 **Development** — the dev service runs **only in a docker stack**, never on
 the host bare. All development happens in a git worktree, never the primary
@@ -139,7 +141,7 @@ omp + omp-deck is one slice of a busy space. The neighbors:
 |--------------------------------|-----------------------------------------------------------------------------------|--------------------------------------------------------------|------------------------------------------------------------------|----------------------------------------------------------------------------|
 | Form factor                    | Terminal TUI (omp) + web cockpit (omp-deck)                                       | Terminal CLI / IDE plugin                                    | Terminal TUI + multi-channel gateway                             | Daemon + multi-channel gateway                                             |
 | Model support                  | Anthropic, OpenAI, Google AI / Vertex, OpenRouter, Ollama, llama.cpp, LM Studio, any OpenAI-compatible | Anthropic Claude only                                        | Model-agnostic (Nous Portal, OpenRouter, NIM, …)                 | Model-agnostic (profiles in `openclaw.json`, w/ fallback chain)            |
-| Hosting                        | Self-hosted Bun process (host networking; default host binding is all interfaces — set `OMP_DECK_HOST=127.0.0.1` for loopback-only)          | Anthropic-hosted CLI                                         | Local / Docker / SSH / Modal / Daytona / Vercel Sandbox          | Self-hosted on owned host (Mac mini, VPS)                                  |
+| Hosting                        | Self-hosted Bun process (host networking; default host binding is loopback — set `OMP_DECK_HOST=0.0.0.0` to expose beyond loopback)          | Anthropic-hosted CLI                                         | Local / Docker / SSH / Modal / Daytona / Vercel Sandbox          | Self-hosted on owned host (Mac mini, VPS)                                  |
 | Kanban / task board            | Built-in, WS-synced, `T-N` display IDs                                            | —                                                            | —                                                                | —                                                                          |
 | Plan mode                      | Shift+Tab / `/plan` → propose → approve/edit/reject before execution              | TUI plan-mode equivalent                                     | —                                                                | —                                                                          |
 | Routines / scheduled work      | Multi-step pipelines + visual canvas + per-step observability                     | —                                                            | —                                                                | Heartbeat scheduler (~30 min)                                              |
@@ -152,7 +154,7 @@ The short version: **Claude Code** is the polished vendor experience for Claude.
 
 ## A few notes on running it
 
-**It's not a hosted product.** You run it yourself, on your machine or in a VM you own. Prod binds every host interface by default (`OMP_DECK_HOST=0.0.0.0`, host networking — no ports published) — set `OMP_DECK_HOST=127.0.0.1` for loopback-only, or front it with Tailscale Serve, an SSH tunnel, or a reverse proxy with its own auth. See [docs/deployment.md](./docs/deployment.md) for the hardening checklist.
+**It's not a hosted product.** You run it yourself, on your machine or in a VM you own. Prod binds `127.0.0.1` (loopback) by default — set `OMP_DECK_HOST=0.0.0.0` to expose it beyond loopback, and then set `OMP_DECK_AUTH_PASSWORD` (or front it with Tailscale Serve, an SSH tunnel, or a reverse proxy with its own auth) at the same time. See [docs/deployment.md](./docs/deployment.md) for the hardening checklist.
 
 **It's not a replacement for `omp`.** It embeds the same SDK in-process and shares the same `~/.omp/agent` session + auth store. Run both — they coexist. The terminal is still where you'll do quick one-shots; the deck is where work sticks around.
 

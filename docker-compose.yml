@@ -1,9 +1,9 @@
 # omp-deck — host networking. The container shares the host's network namespace
 # so it can reach the host's loopback (127.0.0.1:8787 — the vLLM/billion-context
 # proxy serving the model). No ports: section — the server binds directly to
-# the host's interfaces (default OMP_DECK_HOST=0.0.0.0, override via .env) and
-# the web half serves on 5173. There is no built-in auth: front it with a
-# proxy/authenticator if you expose it beyond loopback (e.g. NetBird).
+# the host's interfaces (default OMP_DECK_HOST=127.0.0.1 loopback-only; override
+# via .env). The web half serves on 5173. Set OMP_DECK_AUTH_PASSWORD (below)
+# or front it with a proxy/authenticator if you expose it beyond loopback.
 
 services:
   omp-deck:
@@ -20,14 +20,19 @@ services:
     # Host networking — the container shares the host's network namespace so
     # it can reach the host's loopback (127.0.0.1:8787 — the billion-context
     # proxy serving your Inkling-2-Mini vLLM model). ports are not published;
-    # the server binds directly to host interfaces (default
-    # OMP_DECK_HOST=0.0.0.0). The web half is served by Vite on 5173; the server API owns 8788.
+    # the server binds directly to host interfaces (default 127.0.0.1
+    # loopback-only; set OMP_DECK_HOST in .env to expose beyond loopback).
+    # The web half is served by Vite on 5173; the server API owns 8788.
     network_mode: host
     environment:
       # Host networking — the container binds to host interfaces directly.
-      # Overridable via .env (compose-level) — default publishes on every
-      # interface; set OMP_DECK_HOST=127.0.0.1 in .env for loopback-only.
-      OMP_DECK_HOST: "${OMP_DECK_HOST:-0.0.0.0}"
+      # Overridable via .env (compose-level) — default loopback-only. To expose
+      # beyond loopback set OMP_DECK_HOST (e.g. 0.0.0.0) AND OMP_DECK_AUTH_PASSWORD
+      # (or front it with a proxy that enforces auth).
+      OMP_DECK_HOST: "${OMP_DECK_HOST:-127.0.0.1}"
+      # Optional auth gate — unset means the gate is off (everything served on
+      # the bind address). Set a strong shared password to enable it.
+      OMP_DECK_AUTH_PASSWORD: "${OMP_DECK_AUTH_PASSWORD:-}"
       OMP_DECK_PORT: "8788"
       OMP_DECK_WEB_PORT: "5173"
       # Empty → the server serves no prebuilt bundle; Vite owns the web half.
