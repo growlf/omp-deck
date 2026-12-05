@@ -42,8 +42,10 @@ COPY --chown=1000:1000 apps/web apps/web
 
 # OMP_DECK_WEB_DIST stays empty — the server serves no prebuilt bundle;
 # Vite owns the web half on OMP_DECK_WEB_PORT.
+# OMP_DECK_HOST defaults to loopback-only (127.0.0.1) — expose beyond loopback
+# only with OMP_DECK_AUTH_PASSWORD set (or an authenticating proxy in front).
 ENV OMP_DECK_WEB_DIST="" \
-    OMP_DECK_HOST=0.0.0.0 \
+    OMP_DECK_HOST=127.0.0.1 \
     OMP_DECK_PORT=8788 \
     OMP_DECK_WEB_PORT=5173 \
     OMP_DECK_KB_ROOT=/home/bun/kb \

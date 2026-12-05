@@ -14,6 +14,7 @@ import type {
 import { validateRoutineSpec } from "@omp-deck/protocol";
 
 import { logger } from "./log.ts";
+import { auditEvent } from "./audit.ts";
 import {
 	createRoutine,
 	createV1Routine,
@@ -171,6 +172,11 @@ export function buildRoutinesRouter(runner: RoutinesRunner): Hono {
 		} catch {
 			// ignore — manual runs may be triggered with empty body
 		}
+		auditEvent({
+			action: "routine.triggered",
+			path: `/api/routines/${id}/run`,
+			detail: `routine:${id}`,
+		});
 		void runner
 			.fire(id, "manual", payload)
 			.catch((err) => log.warn("manual fire failed", err));

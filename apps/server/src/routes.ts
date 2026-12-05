@@ -13,6 +13,7 @@ import { isPrimaryCheckout, listWorktrees, primaryCheckoutWarning } from "./work
 
 import type { Config } from "./config.ts";
 import { logger } from "./log.ts";
+import { auditEvent } from "./audit.ts";
 import { getBuildInfo, getUptimeSecs } from "./build-info.ts";
 import { getUpdateCheck } from "./update-check.ts";
 import type { AgentBridge, SessionHandle } from "./bridge/types.ts";
@@ -215,6 +216,11 @@ export function buildRouter(
 			} catch (err) {
 				log.warn(`worktree guard failed`, { err: String(err) });
 			}
+			auditEvent({
+				action: body.resumeFromPath ? "session.resumed" : "session.created",
+				path: "/api/sessions",
+				detail: `session:${handle.sessionId}`,
+			});
 			return c.json(resp);
 		} catch (err) {
 			log.error(`createSession failed`, err);
