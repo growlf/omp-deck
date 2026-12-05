@@ -35,17 +35,17 @@ The same directory holds:
 
 Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
 
-**Prod** — `docker compose up -d --build` from the repo root. Runs host networking — no `ports:` section; the server binds OMP_DECK_HOST directly to host interfaces (prod sets `0.0.0.0`):
+**Prod** — `docker compose up -d --build` from the repo root. Runs host networking — no `ports:` section; the server binds OMP_DECK_HOST directly to host interfaces (the default compose file binds `127.0.0.1` — loopback only):
 
 - Ports: `8788` (server) + `5173` (Vite) — served on the host's interfaces, not published.
 - Host-side binds (defaults): `./kb` → `/home/bun/kb` · `./data` → `/data/omp-deck` · `./skills` → `/home/bun/.omp/agent/skills` · `./agent/{agents,commands,sessions,blobs,skills}` → the SDK's `~/.omp/agent/*` dirs · `./workspace` → `/workspace` · `./Projects` → `/home/bun/Projects` (read-only).
-- Key env: `OMP_DECK_HOST=0.0.0.0` (in-container), `OMP_DECK_PORT=8788`,
+- Key env: `OMP_DECK_HOST=127.0.0.1` (loopback default), `OMP_DECK_PORT=8788`,
   `OMP_DECK_WEB_PORT=5173`, `OMP_DECK_WEB_DIST=""` (explicit empty is authoritative — no
   fallback to cwd-relative layouts; the server serves no static dist and Vite owns the
   web half), `OMP_DECK_KB_ROOT=/home/bun/kb`,
   `OMP_DECK_DATA_DIR=/data/omp-deck`, `OMP_DECK_DB_PATH=/data/omp-deck/deck.db`,
   `NODE_ENV=production`, `LOG_LEVEL=info`.
-- Web served by Vite: `http://127.0.0.1:5173`. No auth in the image — front it with Tailscale/SSH tunnel or set `OMP_DECK_HOST=127.0.0.1`.
+- Web served by Vite: `http://127.0.0.1:5173`. The image ships an optional shared-password gate — set `OMP_DECK_AUTH_PASSWORD` to require a login before anything serves (or front it with Tailscale/SSH tunnel/a proxy).
 
 **Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). Runs host networking — no `ports:` section; dev sets `OMP_DECK_HOST=127.0.0.1` so the server binds the host loopback only; plain HTTP by default — HTTPS when dev certs exist under `apps/web/ssl/` (`ca`/`server`/`server-key.pem`), in which case Vite serves HTTPS:
 
@@ -63,7 +63,7 @@ Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_HOST` | `127.0.0.1` | yes | Bind host. Dev sets `127.0.0.1`. Prod sets `0.0.0.0` (every interface) — never bind a public interface without an auth layer (front it with a proxy/tunnel). |
+| `OMP_DECK_HOST` | `127.0.0.1` | yes | Bind host. Dev sets `127.0.0.1`. Prod binds `127.0.0.1` by default; set `0.0.0.0` to expose it beyond loopback — and then set `OMP_DECK_AUTH_PASSWORD` (or front it with a proxy/tunnel) at the same time. |
 | `OMP_DECK_PORT` | `8788` | yes | HTTP + WebSocket port. Prod `8788`; dev `8789`. |
 | `OMP_DECK_WEB_PORT` | `5173` | yes | Vite server port — serves the web in prod (`5173`) and dev (`5174`). Proxies `/api` and `/ws` to `OMP_DECK_PORT`. |
 | `OMP_DECK_API_BASE` | derived | no | Loopback URL standalone bridge processes use. Derived from host+port when unset. |

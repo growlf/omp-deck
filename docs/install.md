@@ -128,8 +128,9 @@ covers the next 10 minutes of orientation.
 A quick smoke list after either path:
 
 1. **Health endpoint**: `curl http://127.0.0.1:8789/api/health` returns `{"ok":true,...}`.
-2. **Web**: opening <http://127.0.0.1:5174> shows the chat view (or
-   the kanban — there's no auth, so any route works).
+2. **Web**: opening <http://127.0.0.1:5174> shows the chat view (or the
+   kanban — with the default loopback bind and no auth gate, any route works;
+   if you set `OMP_DECK_AUTH_PASSWORD`, expect a `/login` redirect first).
 3. **First session**: click "+ new session" in the sidebar, send any prompt.
    You should see streaming text within a couple of seconds.
 4. **Settings**: navigate to `/settings`. The Env section lists
