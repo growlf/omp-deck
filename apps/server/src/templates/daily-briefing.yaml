@@ -9,7 +9,7 @@ concurrency: skip
 timezone: America/Chicago
 budget:
   max_duration_secs: 120
-  max_llm_cost_usd: 0.05
+  # No cost cap — local models are free; duration is the only runaway guard.
 state:
   declared_keys: [last_briefing_date]
 tags: [daily, morning, briefing]
@@ -57,7 +57,6 @@ steps:
   - id: write_briefing
     type: agent
     when: steps.should_run.json === true
-    model: claude-sonnet-4-6
     timeout_secs: 90
     prompt: |
       Generate a morning briefing in markdown. Keep it tight - 6 to 10 bullets total.

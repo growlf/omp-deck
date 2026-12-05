@@ -39,6 +39,29 @@ const PRICES_PER_MILLION: Record<string, { input: number; output: number }> = {
 	default: { input: 3.0, output: 15.0 },
 };
 
+/**
+ * Known local-runtime provider prefixes — Ollama, LM Studio, vLLM, llama.cpp.
+ * A model is treated as free (price 0) iff its lowercased id starts with one
+ * of these prefixes. Prefix-rule only: this cannot verify where the runtime
+ * runs — a remote endpoint whose id carries a known prefix is treated as free
+ * too. Unknown or bare ids fall through to the default tier.
+ */
+const LOCAL_RUNTIME_PREFIXES: readonly string[] = [
+	"ollama/",
+	"ollama:",
+	"lmstudio/",
+	"lmstudio:",
+	"vllm/",
+	"vllm:",
+	"llama.cpp/",
+	"llama.cpp:",
+];
+
+function isLocalRuntimeModel(model: string): boolean {
+	const id = model.toLowerCase();
+	return LOCAL_RUNTIME_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+
 export function newBudgetState(now: () => number): BudgetState {
 	return {
 		startedAtMs: now(),
@@ -51,11 +74,9 @@ export function newBudgetState(now: () => number): BudgetState {
 
 /** Compute USD micro-cents (millionths of a dollar) for a single step's LLM usage. */
 export function costMicros(model: string | undefined, tokensIn: number, tokensOut: number): number {
+	// Local runtimes are free, unmetered — skip the price table entirely.
+	if (model && isLocalRuntimeModel(model)) return 0;
 	const tier = (model && PRICES_PER_MILLION[model]) || PRICES_PER_MILLION.default!;
-	// price per million → cents per token → micros per token (×10000)
-	const inMicros = Math.round((tokensIn * tier.input * 10_000) / 1_000_000 * 1_000_000) / 1_000_000;
-	const outMicros = Math.round((tokensOut * tier.output * 10_000) / 1_000_000 * 1_000_000) / 1_000_000;
-	// Simpler: just multiply tokens by per-million price (USD) × 1_000_000 micros/$ / 1_000_000 tokens = identity scaler.
 	const inUsd = (tokensIn / 1_000_000) * tier.input;
 	const outUsd = (tokensOut / 1_000_000) * tier.output;
 	return Math.round((inUsd + outUsd) * 1_000_000);
