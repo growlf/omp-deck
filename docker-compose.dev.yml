@@ -74,60 +74,142 @@ services:
       # (.:/app would hand the dev stack prod's .git and every root .env).
       # .git and the root .env stay invisible to the dev container. The real
       # KB and skills are the only prod-visible mounts, and both are read-only.
-      - ./package.json:/app/package.json
-      - ./bun.lock:/app/bun.lock
-      - ./tsconfig.base.json:/app/tsconfig.base.json
-      - ./node_modules:/app/node_modules
-      - ./packages:/app/packages
+      # Every mount declares create_host_path: false — a missing host path
+      # fails loudly instead of docker auto-creating an empty DIRECTORY.
+      - type: bind
+        source: ./package.json
+        target: /app/package.json
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./bun.lock
+        target: /app/bun.lock
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./tsconfig.base.json
+        target: /app/tsconfig.base.json
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./node_modules
+        target: /app/node_modules
+        bind: { create_host_path: false }
+      - type: bind
+        source: ./packages
+        target: /app/packages
+        bind: { create_host_path: false }
       # ./apps is read-write; the ssl/ dir inside it is NOT read in dev
       # (OMP_DECK_DEV=1) — the dev Vite server serves plain HTTP.
-      - ./apps:/app/apps
-      # Dev-owned managed state — sessions, settings, DB. Fresh per machine,
-      # never prod's live data.
-      - ./.deck-dev/data:/data/omp-deck
+      - type: bind
+        source: ./apps
+        target: /app/apps
+        bind: { create_host_path: false }
+      # Dev-owned managed state — DB + settings + workspace. Fresh per
+      # machine, never prod's live data. Env-configurable so the dev state
+      # can live anywhere.
+      - type: bind
+        source: ${OMP_DECK_DEV_DATA_DIR:-./.deck-dev/data}
+        target: /data/omp-deck
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_DEV_WORKSPACE:-./.deck-dev/workspace}
+        target: /workspace
+        bind: { create_host_path: false }
       # The REAL KB and skills library, mounted READ-ONLY — dev loads what prod
       # sees, but writes (content, installs, edits) fail loudly instead of
       # risking contamination of your real config, settings, skills, etc. The
       # host paths come from .env (OMP_DECK_KB_HOST / OMP_DECK_SKILLS_HOST).
-      - ${OMP_DECK_KB_HOST:-./kb}:/home/bun/kb:ro
-      - ${OMP_DECK_SKILLS_HOST:-./skills}:/home/bun/.omp/agent/skills:ro
-      - ${OMP_DECK_AGENTS_HOST:-./agent/agents}:/home/bun/.omp/agent/agents:ro
-      - ${OMP_DECK_COMMANDS_HOST:-./agent/commands}:/home/bun/.omp/agent/commands:ro
+      - type: bind
+        source: ${OMP_DECK_KB_HOST:-./kb}
+        target: /home/bun/kb
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_SKILLS_HOST:-./skills}
+        target: /home/bun/.omp/agent/skills
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_AGENTS_HOST:-./agent/agents}
+        target: /home/bun/.omp/agent/agents
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_COMMANDS_HOST:-./agent/commands}
+        target: /home/bun/.omp/agent/commands
+        read_only: true
+        bind: { create_host_path: false }
       # Provider credentials — a DEV-OWNED agent.db, never prod's store. The
-      # launcher seeds ./.deck-dev/agent/agent.db once from the prod store
-      # (first boot) and never re-seeds. shm/wal ride along so SQLite can open
-      # the WAL-mode db. RW on purpose: the SDK writes to agent.db at session
-      # create — RO breaks it.
-      - ./.deck-dev/agent/agent.db:/home/bun/.omp/agent/agent.db
-      - ./.deck-dev/agent/agent.db-shm:/home/bun/.omp/agent/agent.db-shm
-      - ./.deck-dev/agent/agent.db-wal:/home/bun/.omp/agent/agent.db-wal
+      # launcher seeds the db file (+ shm/wal) once from the prod store
+      # (first boot) and never re-seeds. RW on purpose: the SDK writes to
+      # agent.db at session create — RO breaks it. shm/wal ride along so
+      # SQLite can open the WAL-mode db.
+      - type: bind
+        source: ${OMP_DECK_DEV_AGENT_DIR:-./.deck-dev/agent}/agent.db
+        target: /home/bun/.omp/agent/agent.db
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_DEV_AGENT_DIR:-./.deck-dev/agent}/agent.db-shm
+        target: /home/bun/.omp/agent/agent.db-shm
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_DEV_AGENT_DIR:-./.deck-dev/agent}/agent.db-wal
+        target: /home/bun/.omp/agent/agent.db-wal
+        bind: { create_host_path: false }
       # Model + config files — the custom llama.cpp model (models.yml) and
-      # the enabled-model / modelRoles config. Without these the SDK has
-      # only built-in models and zero available models — fresh sessions
-      # start with no model and the chat dies with "No model selected".
-      # Both are read-only.
-      - ${OMP_DECK_MODELS_YML_HOST:-./agent/models.yml}:/home/bun/.omp/agent/models.yml:ro
-      - ${OMP_DECK_CONFIG_YML_HOST:-./agent/config.yml}:/home/bun/.omp/agent/config.yml:ro
+      # the enabled-model / modelRoles config. Read-only in dev.
+      - type: bind
+        source: ${OMP_DECK_MODELS_YML_HOST:-./agent/models.yml}
+        target: /home/bun/.omp/agent/models.yml
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_CONFIG_YML_HOST:-./agent/config.yml}
+        target: /home/bun/.omp/agent/config.yml
+        read_only: true
+        bind: { create_host_path: false }
       # Extension file — the omp-native extension config.yml references by
       # absolute path. The container mounts the file at that same absolute
       # path (the SDK never falls back to ~/.omp/agent). Read-only.
-      - ${OMP_DECK_EXTENSION_HOST:-./agent/omp-native.js}:${OMP_DECK_EXTENSION_CONTAINER_PATH:-/home/bun/.omp/agent/omp-native.js}:ro
+      - type: bind
+        source: ${OMP_DECK_EXTENSION_HOST:-./agent/omp-native.js}
+        target: ${OMP_DECK_EXTENSION_CONTAINER_PATH:-/home/bun/.omp/agent/omp-native.js}
+        read_only: true
+        bind: { create_host_path: false }
       # Installed plugins + marketplace cache — read-only in dev (state parity,
       # no install/uninstall in dev).
-      - ${OMP_DECK_PLUGINS_HOST:-./plugins}:/home/bun/.omp/plugins:ro
-      - ${OMP_DECK_MARKETPLACES_HOST:-./plugins/marketplaces.json}:/home/bun/.omp/marketplaces.json:ro
-
-      # Dev-owned workspace — the agent operates here, isolated from prod's
-      # ./workspace (prod still mounts the real one; dev never touches it).
-      - ./.deck-dev/workspace:/workspace
+      - type: bind
+        source: ${OMP_DECK_PLUGINS_HOST:-./plugins}
+        target: /home/bun/.omp/plugins
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_MARKETPLACES_HOST:-./plugins/marketplaces.json}
+        target: /home/bun/.omp/marketplaces.json
+        read_only: true
+        bind: { create_host_path: false }
       # Projects tree — dev browses the same host Projects dir through the
       # picker (browse-only, so read-only).
-      - ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}:/home/bun/Projects:ro
+      - type: bind
+        source: ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}
+        target: /home/bun/Projects
+        read_only: true
+        bind: { create_host_path: false }
       # Optional browse trees — Documents / Downloads / Pictures, each at
       # /home/bun/<name>. Read-only in dev, same pattern as the Projects tree.
-      - ${OMP_DECK_DOCS_HOST:-./Documents}:/home/bun/Documents:ro
-      - ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}:/home/bun/Downloads:ro
-      - ${OMP_DECK_PICTURES_HOST:-./Pictures}:/home/bun/Pictures:ro
+      - type: bind
+        source: ${OMP_DECK_DOCS_HOST:-./Documents}
+        target: /home/bun/Documents
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}
+        target: /home/bun/Downloads
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${OMP_DECK_PICTURES_HOST:-./Pictures}
+        target: /home/bun/Pictures
+        read_only: true
+        bind: { create_host_path: false }
     command: ["bun", "run", "dev"]
     # Dev brings its own health or none (resets the base file's prod healthcheck).
     healthcheck: !reset

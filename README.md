@@ -92,21 +92,35 @@ cd omp-deck
 docker compose up -d --build
 ```
 
-Open <http://127.0.0.1:5173> — web (Vite) on `5173`, API server on `8788` (both served on the host's interfaces via host networking — **no ports published**). The default compose file binds `127.0.0.1` (loopback only); set `OMP_DECK_HOST=0.0.0.0` in `.env` to expose it beyond loopback — and then set `OMP_DECK_AUTH_PASSWORD` (below) or front it with a proxy/authenticator at the same time. Defaults:
-host bind-mounts `./kb` (markdown root), `./data` (SQLite + managed state —
-the container's `/data/omp-deck/.env` is the deck's managed state), `./skills`
-(your skills library), `./agent/{agents,commands,sessions,blobs,skills}`
-(the SDK's real dirs, RW so the deck can add/edit/delete), `./workspace` (agent
-working dir), `./Projects` + `./Documents`/`./Downloads`/`./Pictures` (read-only,
-browse-only via the workspace picker). Copy
+Open <http://127.0.0.1:5173> — web (Vite) on `5173`, API server on `8788` (both served on the host via host networking — **no ports published**). Prod binds `127.0.0.1` by default — set `OMP_DECK_HOST=0.0.0.0` to expose it beyond loopback, and set `OMP_DECK_AUTH_PASSWORD` at the same time (or front it with a proxy/SSH tunnel that enforces auth). The optional gate serves a sign-in page at `/login` and rate-limits failed logins; the server logs a loud warning when it is unprotected. Defaults:
+the whole `~/.omp/agent` dir is mounted **read-only** at `~/.omp/agent` — the
+full SDK surface (hooks, extensions, `AGENTS.md`, `models.yml`, `config.yml`,
+`omp-web/`, runtime caches) is visible to the container but never written to.
+Explicit read-write overlays mount a handful of real subdirectories over that
+base: `./skills` (your skills library), `./agent/{agents,commands,sessions,blobs}`
+(the SDK's session/agent dirs), `./agent/agent.db` (+ `-shm`/`-wal` sidecars —
+your provider credentials), `./plugins` (installed plugins — RW so the deck
+can add/remove), `./plugins/marketplaces.json`, `./kb` (markdown root),
+`./data` (SQLite + managed state — the container's `/data/omp-deck/.env` is
+the deck's managed state), `./workspace` (agent working dir). `./Projects` +
+`./Documents`/`./Downloads`/`./Pictures` are mapped read-only
+(browse-only via the workspace picker). `./apps/web/ssl` is mapped read-only
+(TLS certs). Copy
 `.env.example` to `.env` (gitignored; `.env.example` is committed) to
-override the host bind-mounts (`OMP_DECK_KB_HOST`, `OMP_DECK_DATA`,
-`OMP_DECK_PROJECTS_BASE_DIR`, `OMP_DECK_WORKSPACE`) and the provider keys. Ports,
-log level, and in-container bind host are hardcoded in `docker-compose.yml`
-(`8788`/`5173`, `info`, `0.0.0.0` in-container — the Dockerfile's default, so a
-published port such as `-p 127.0.0.1:8788:8788` keeps host exposure loopback-only);
-the host binding is not published — host networking means the server binds
-directly to host interfaces.
+override the host bind-mounts (`OMP_DECK_AGENT_DIR_HOST`, `OMP_DECK_KB_HOST`,
+`OMP_DECK_DATA`, `OMP_DECK_PROJECTS_BASE_DIR`, `OMP_DECK_WORKSPACE`,
+`OMP_DECK_SKILLS_HOST`, `OMP_DECK_AGENTS_HOST`, `OMP_DECK_COMMANDS_HOST`,
+`OMP_DECK_SESSIONS_HOST`, `OMP_DECK_BLOBS_HOST`, `OMP_DECK_AGENT_DB_HOST`,
+`OMP_DECK_MODELS_YML_HOST`, `OMP_DECK_CONFIG_YML_HOST`,
+`OMP_DECK_EXTENSION_HOST`/`OMP_DECK_EXTENSION_CONTAINER_PATH`,
+`OMP_DECK_PLUGINS_HOST`, `OMP_DECK_MARKETPLACES_HOST`,
+`OMP_DECK_SSL_DIR_HOST`, `OMP_DECK_DOCS_HOST`, `OMP_DECK_DOWNLOADS_HOST`,
+`OMP_DECK_PICTURES_HOST`) and the provider keys.
+Ports and log level are hardcoded in `docker-compose.yml` (`8788`/`5173`, `info`). The host binding is env-configurable via `OMP_DECK_HOST` (default `127.0.0.1` — loopback only) and is not published — host networking means the server binds directly to host interfaces.
+Prod config files are never auto-created — the whole-dir base (`./agent`) and
+`agent.db` (+ sidecars) must exist or the launcher fails loudly with the var
+to set; only managed state (`./data`, `./workspace`, `./.deck-dev/`, empty
+shm/wal sidecars) is auto-created at start.
 
 **Development** — the dev service runs **only in a docker stack**, never on
 the host bare. All development happens in a git worktree, never the primary
@@ -116,7 +130,7 @@ checkout (see [CONTRIBUTING.md → Worktree-first development](./CONTRIBUTING.md
 bash Start-OMP-Deck.sh    # Windows: double-click Start-OMP-Deck.cmd
 ```
 
-Open <http://127.0.0.1:5174> — web (Vite) on `5174`, API server on `8789` (both on the host loopback — `OMP_DECK_HOST=127.0.0.1`; still host networking, **no ports published**). Dev is fully isolated from production: own image (`omp-deck-dev`), own project (`omp-deck-dev`), and `data`/`agent`/`workspace` live under `./.deck-dev/` (dev-owned — **never prod's live data**, and never the prod `.env` — provider/telegram keys come from compose scrubs, never from prod). The real `./kb`, `./skills`, `./agent/{agents,commands}` are bind-mounted **read-only** (the deck can't write into them); the real agent stores are (`agent.db` + WAL etc.) are dev-owned copies under `./.deck-dev/agent/` (`agent.db` seeded once by the launcher from the prod store the first time the dev stack boots — never re-seeded). The dev stack mounts the manifests + host-installed node_modules + source trees only — `package.json`, `bun.lock`, `tsconfig.base.json`, `node_modules/`, `packages/`, `apps/` (no repo root, no `.git`, no root `.env`) — plus dev-owned `./.deck-dev/{data,workspace}` and the seeded-once `agent.db`; dev workspace is isolated (`./.deck-dev/workspace`, not prod's `./workspace`). Prod's `./kb`, `./data`, `./agent`, and the prod `.env` never reach the container. No HTTPS by default (unless dev certs exist under `apps/web/ssl/`, in which case Vite serves HTTPS), no ports published (host networking), no named shadow volumes.
+Open <http://127.0.0.1:5174> — web (Vite) on `5174`, API server on `8789` (both on the host loopback — `OMP_DECK_HOST=127.0.0.1`; still host networking, **no ports published**). Dev is fully isolated from production: own image (`omp-deck-dev`), own project (`omp-deck-dev`), and `data`/`agent`/`workspace` live under `./.deck-dev/` (configurable via `OMP_DECK_DEV_DATA_DIR`/`OMP_DECK_DEV_AGENT_DIR`/`OMP_DECK_DEV_WORKSPACE`) (dev-owned — **never prod's live data**, and never the prod `.env` — provider/telegram keys come from compose scrubs, never from prod). The real `./kb`, `./skills`, `./agent/{agents,commands,models.yml,config.yml}` are bind-mounted **read-only** (the deck can't write into them); the real agent stores are (`agent.db` + WAL etc.) are dev-owned copies under `./.deck-dev/agent/` (`agent.db` seeded once by the launcher from the prod store the first time the dev stack boots — never re-seeded). The dev stack mounts the manifests + host-installed node_modules + source trees only — `package.json`, `bun.lock`, `tsconfig.base.json`, `node_modules/`, `packages/`, `apps/` (no repo root, no `.git`, no root `.env`) — plus dev-owned `./.deck-dev/{data,workspace}` and the seeded-once `agent.db`; dev workspace is isolated (`./.deck-dev/workspace`, not prod's `./workspace`). Prod's `./kb`, `./data`, `./agent`, and the prod `.env` never reach the container. No HTTPS by default (unless dev certs exist under `apps/web/ssl/`, in which case Vite serves HTTPS), no ports published (host networking), no named shadow volumes.
 Stop with `bash Start-OMP-Deck.sh stop`
 (`stop` / `status` / `logs` subcommands too; Windows: `Start-OMP-Deck.cmd`).
 
@@ -141,7 +155,7 @@ omp + omp-deck is one slice of a busy space. The neighbors:
 |--------------------------------|-----------------------------------------------------------------------------------|--------------------------------------------------------------|------------------------------------------------------------------|----------------------------------------------------------------------------|
 | Form factor                    | Terminal TUI (omp) + web cockpit (omp-deck)                                       | Terminal CLI / IDE plugin                                    | Terminal TUI + multi-channel gateway                             | Daemon + multi-channel gateway                                             |
 | Model support                  | Anthropic, OpenAI, Google AI / Vertex, OpenRouter, Ollama, llama.cpp, LM Studio, any OpenAI-compatible | Anthropic Claude only                                        | Model-agnostic (Nous Portal, OpenRouter, NIM, …)                 | Model-agnostic (profiles in `openclaw.json`, w/ fallback chain)            |
-| Hosting                        | Self-hosted Bun process (host networking; default host binding is loopback — set `OMP_DECK_HOST=0.0.0.0` to expose beyond loopback)          | Anthropic-hosted CLI                                         | Local / Docker / SSH / Modal / Daytona / Vercel Sandbox          | Self-hosted on owned host (Mac mini, VPS)                                  |
+| Hosting                        | Self-hosted Bun process (host networking; default host binding is `127.0.0.1` loopback-only — set `OMP_DECK_HOST=0.0.0.0` to expose it) | Anthropic-hosted CLI                                         | Local / Docker / SSH / Modal / Daytona / Vercel Sandbox          | Self-hosted on owned host (Mac mini, VPS)                                  |
 | Kanban / task board            | Built-in, WS-synced, `T-N` display IDs                                            | —                                                            | —                                                                | —                                                                          |
 | Plan mode                      | Shift+Tab / `/plan` → propose → approve/edit/reject before execution              | TUI plan-mode equivalent                                     | —                                                                | —                                                                          |
 | Routines / scheduled work      | Multi-step pipelines + visual canvas + per-step observability                     | —                                                            | —                                                                | Heartbeat scheduler (~30 min)                                              |
@@ -154,7 +168,7 @@ The short version: **Claude Code** is the polished vendor experience for Claude.
 
 ## A few notes on running it
 
-**It's not a hosted product.** You run it yourself, on your machine or in a VM you own. Prod binds `127.0.0.1` (loopback) by default — set `OMP_DECK_HOST=0.0.0.0` to expose it beyond loopback, and then set `OMP_DECK_AUTH_PASSWORD` (or front it with Tailscale Serve, an SSH tunnel, or a reverse proxy with its own auth) at the same time. See [docs/deployment.md](./docs/deployment.md) for the hardening checklist.
+**It's not a hosted product.** You run it yourself, on your machine or in a VM you own. Prod binds `127.0.0.1` by default (host networking — no ports published) — set `OMP_DECK_HOST=0.0.0.0` to expose it, and set `OMP_DECK_AUTH_PASSWORD` at the same time (or front it with Tailscale Serve, an SSH tunnel, or a reverse proxy with its own auth). See [docs/deployment.md](./docs/deployment.md) for the hardening checklist.
 
 **It's not a replacement for `omp`.** It embeds the same SDK in-process and shares the same `~/.omp/agent` session + auth store. Run both — they coexist. The terminal is still where you'll do quick one-shots; the deck is where work sticks around.
 

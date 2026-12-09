@@ -50,71 +50,152 @@ services:
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
     volumes:
-      # Host-side bind mounts (NOT named volumes) — kb/data/agent/skills/workspace
+      # Host-side bind mounts (NOT named volumes) — kb/data/workspace
       # live next to the compose file by default and survive recreate.
-      - ${OMP_DECK_SKILLS_HOST:-./skills}:/home/bun/.omp/agent/skills
-      # Agent personas (reviewer.md, scout.md, …). Writable in prod so the
-      # deck can add/edit/delete them.
-      - ${OMP_DECK_AGENTS_HOST:-./agent/agents}:/home/bun/.omp/agent/agents
-      # Start command — the orientation briefing the deck reads on boot
-      # (one .md per file in ~/.omp/agent/commands). RW in prod so the deck
-      # can re-read it; RO in dev. Default ./agent/commands.
-      - ${OMP_DECK_COMMANDS_HOST:-./agent/commands}:/home/bun/.omp/agent/commands
-      # Sessions + blobs — the REAL ~/.omp/agent/sessions and ~/.omp/agent/blobs
-      # the SDK resolves via getDefaultAgentDir(). Without these the deck lists
-      # zero sessions even though the host has a full session tree (10396 files).
-      # RW in prod: the deck must read existing .jsonl files and write new ones
-      # (fresh sessions, resume, compact). Blobs carry the images sessions
-      # render. Dev stays unmounted — dev runs isolated sessions in the
-      # container layer and never touches the host tree.
-      - ${OMP_DECK_SESSIONS_HOST:-./agent/sessions}:/home/bun/.omp/agent/sessions
-      - ${OMP_DECK_BLOBS_HOST:-./agent/blobs}:/home/bun/.omp/agent/blobs
+      # Every mount declares create_host_path: false — a missing host path
+      # fails the stack loudly at `docker compose up` instead of docker
+      # auto-creating an empty DIRECTORY (the sidecar-file trap that wiped
+      # omp state). Never pre-delete whatever docker creates; fail and
+      # report instead.
+      #
+      # The whole ~/.omp/agent dir rides in first, read-only: every config
+      # surface the SDK reads (hooks, extensions, skills, agents, commands,
+      # sessions, blobs, models.yml, config.yml, AGENTS.md, ...) is visible
+      # exactly as the CLI sees it. Nothing is writable except the overlays
+      # below — skills/agents/commands for edit parity, agent.db + shm/wal
+      # + sessions/blobs for the SDK's own writes. Derived/runtime state
+      # (models.db, history.db, transcripts.db, omp-web/, cache/, terminal
+      # -sessions/, predict/, ...) stays read-only or unmounted: it is not
+      # CLI config and must not be writable by the deck.
+      - type: bind
+        source: ${OMP_DECK_AGENT_DIR_HOST:-./agent}
+        target: /home/bun/.omp/agent
+        read_only: true
+        bind:
+          create_host_path: false
+      # Writable overlays — the deck adds/edits/deletes skills, agents,
+      # commands, and writes sessions + blobs via the SDK.
+      - type: bind
+        source: ${OMP_DECK_SKILLS_HOST:-./skills}
+        target: /home/bun/.omp/agent/skills
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_AGENTS_HOST:-./agent/agents}
+        target: /home/bun/.omp/agent/agents
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_COMMANDS_HOST:-./agent/commands}
+        target: /home/bun/.omp/agent/commands
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_SESSIONS_HOST:-./agent/sessions}
+        target: /home/bun/.omp/agent/sessions
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_BLOBS_HOST:-./agent/blobs}
+        target: /home/bun/.omp/agent/blobs
+        bind:
+          create_host_path: false
       # Provider credentials. The SDK reads ~/.omp/agent/agent.db for
-      # provider auth (resolved via PI_CODING_AGENT_DIR or the default
-      # ~/.omp/agent); mount it RW so the deck can re-validate sessions.
-      # shm/wal ride along — they hold the uncommitted WAL frames.
-      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}:/home/bun/.omp/agent/agent.db
-      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}-shm:/home/bun/.omp/agent/agent.db-shm
-      - ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}-wal:/home/bun/.omp/agent/agent.db-wal
-      # Model + config files — the custom llama.cpp model (models.yml) and
-      # the enabled-model / modelRoles config. Without these the SDK has
-      # only built-in models and zero available models — fresh sessions
-      # start with no model and the chat dies with "No model selected".
-      # Both are read-only (the deck never edits them).
-      - ${OMP_DECK_MODELS_YML_HOST:-./agent/models.yml}:/home/bun/.omp/agent/models.yml:ro
-      - ${OMP_DECK_CONFIG_YML_HOST:-./agent/config.yml}:/home/bun/.omp/agent/config.yml:ro
+      # provider auth (resolved via PI_CODING_AGENT_DIR or ~/.omp/agent);
+      # mount RW so the deck can re-validate sessions. shm/wal ride along —
+      # they hold the uncommitted WAL frames and must be real files next to
+      # the db, never directories.
+      - type: bind
+        source: ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}
+        target: /home/bun/.omp/agent/agent.db
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}-shm
+        target: /home/bun/.omp/agent/agent.db-shm
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_AGENT_DB_HOST:-./agent/agent.db}-wal
+        target: /home/bun/.omp/agent/agent.db-wal
+        bind:
+          create_host_path: false
       # Extension file — the omp-native extension config.yml references by
       # absolute path. The container mounts the file at that same absolute
       # path (the SDK never falls back to ~/.omp/agent). Read-only.
-      - ${OMP_DECK_EXTENSION_HOST:-./agent/omp-native.js}:${OMP_DECK_EXTENSION_CONTAINER_PATH:-/home/bun/.omp/agent/omp-native.js}:ro
-      # Installed plugins + marketplace cache — ~/.omp/plugins (absolute host path
-      # via OMP_DECK_PLUGINS_HOST). RW so the deck can install/uninstall.
-      - ${OMP_DECK_PLUGINS_HOST:-./plugins}:/home/bun/.omp/plugins
-      # Marketplace registry — ~/.omp/marketplaces.json (absolute host path).
-      # RW so the deck can add/remove marketplaces; git must be in the image
-      # (see Dockerfile) for the add flow to work.
-      - ${OMP_DECK_MARKETPLACES_HOST:-./plugins/marketplaces.json}:/home/bun/.omp/marketplaces.json
-
-
-      - ${OMP_DECK_KB_HOST:-./kb}:/home/bun/kb
-      - ${OMP_DECK_DATA:-./data}:/data/omp-deck
+      - type: bind
+        source: ${OMP_DECK_EXTENSION_HOST:-./agent/omp-native.js}
+        target: ${OMP_DECK_EXTENSION_CONTAINER_PATH:-/home/bun/.omp/agent/omp-native.js}
+        read_only: true
+        bind:
+          create_host_path: false
+      # Installed plugins + marketplace registry — ~/.omp/plugins and
+      # ~/.omp/marketplaces.json (absolute host paths via OMP_DECK_PLUGINS_HOST
+      # / OMP_DECK_MARKETPLACES_HOST). RW so the deck can install/uninstall.
+      # git must be in the image (see Dockerfile) for the add flow.
+      - type: bind
+        source: ${OMP_DECK_PLUGINS_HOST:-./plugins}
+        target: /home/bun/.omp/plugins
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_MARKETPLACES_HOST:-./plugins/marketplaces.json}
+        target: /home/bun/.omp/marketplaces.json
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_KB_HOST:-./kb}
+        target: /home/bun/kb
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_DATA:-./data}
+        target: /data/omp-deck
+        bind:
+          create_host_path: false
       # Self-signed TLS certs (gitignored, never baked into the image) — the
       # server and Vite both read these to serve https. Mount read-only; no
       # cert material rides the build context.
-      - ./apps/web/ssl:/app/apps/web/ssl:ro
+      - type: bind
+        source: ${OMP_DECK_SSL_DIR_HOST:-./apps/web/ssl}
+        target: /app/apps/web/ssl
+        read_only: true
+        bind:
+          create_host_path: false
       # Mount the workspace the agent should operate in. Edit this for your box.
-      - ${OMP_DECK_WORKSPACE:-./workspace}:/workspace
+      - type: bind
+        source: ${OMP_DECK_WORKSPACE:-./workspace}
+        target: /workspace
+        bind:
+          create_host_path: false
       # Projects tree — the picker (Settings → Workspaces) browses /home/bun/Projects
-      # to pin individual projects. Default ./Projects. Read-only: the picker
-      # only reads it.
-      - ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}:/home/bun/Projects:ro
+      # to pin individual projects. Read-only: the picker only reads it.
+      - type: bind
+        source: ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}
+        target: /home/bun/Projects
+        read_only: true
+        bind:
+          create_host_path: false
       # Optional browse trees — Documents / Downloads / Pictures, each at
-      # /home/bun/<name>. Read-only: the picker only reads them. Defaults are
-      # the repo-root placeholders (empty); set the env vars in .env to your
-      # real host paths.
-      - ${OMP_DECK_DOCS_HOST:-./Documents}:/home/bun/Documents:ro
-      - ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}:/home/bun/Downloads:ro
-      - ${OMP_DECK_PICTURES_HOST:-./Pictures}:/home/bun/Pictures:ro
+      # /home/bun/<name>. Read-only: the picker only reads them.
+      - type: bind
+        source: ${OMP_DECK_DOCS_HOST:-./Documents}
+        target: /home/bun/Documents
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}
+        target: /home/bun/Downloads
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${OMP_DECK_PICTURES_HOST:-./Pictures}
+        target: /home/bun/Pictures
+        read_only: true
+        bind:
+          create_host_path: false
     # Send SIGTERM to the Bun process directly; it cleans up bridge + bun.serve.
     stop_signal: SIGTERM
     stop_grace_period: 10s
