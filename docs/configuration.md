@@ -38,23 +38,24 @@ Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
 **Prod** — `docker compose up -d --build` from the repo root. Runs host networking — no `ports:` section; the server binds OMP_DECK_HOST directly to host interfaces (the default compose file binds `127.0.0.1` — loopback only):
 
 - Ports: `8788` (server) + `5173` (Vite) — served on the host's interfaces, not published.
-- Host-side binds (defaults): `./kb` → `/home/bun/kb` · `./data` → `/data/omp-deck` · `./skills` → `/home/bun/.omp/agent/skills` · `./agent/{agents,commands,sessions,blobs,skills}` → the SDK's `~/.omp/agent/*` dirs · `./workspace` → `/workspace` · `./Projects` → `/home/bun/Projects` (read-only).
-- Key env: `OMP_DECK_HOST=127.0.0.1` (loopback default), `OMP_DECK_PORT=8788`,
+- Host-side binds (defaults): the whole `./agent` dir → `/home/bun/.omp/agent` (read-only whole-dir base — `hooks/`, `extensions/`, `AGENTS.md`, `models.yml`, `config.yml`, `omp-web/`, runtime caches stay read-only); the RW overlays mount real subdirs on top — `./skills` → `.../skills` · `./agent/{agents,commands,sessions,blobs}` → `.../{agents,commands,sessions,blobs}` (RW) · `./agent/agent.db` (+ `-shm`/`-wal`) → `.../agent.db` (RW) · `./plugins` → `.../plugins` (RW, marketplaces registry included) · `./kb` → `/home/bun/kb` (RW) · `./data` → `/data/omp-deck` (RW) · `./workspace` → `/workspace` (RW) · `./Projects` → `/home/bun/Projects` (read-only) · `./Documents`/`./Downloads`/`./Pictures` → `/home/bun/{Documents,Downloads,Pictures}` (read-only) · `./apps/web/ssl` → `/app/apps/web/ssl` (read-only).
+- Key env: `OMP_DECK_HOST=127.0.0.1` (in-container default), `OMP_DECK_PORT=8788`,
   `OMP_DECK_WEB_PORT=5173`, `OMP_DECK_WEB_DIST=""` (explicit empty is authoritative — no
   fallback to cwd-relative layouts; the server serves no static dist and Vite owns the
   web half), `OMP_DECK_KB_ROOT=/home/bun/kb`,
   `OMP_DECK_DATA_DIR=/data/omp-deck`, `OMP_DECK_DB_PATH=/data/omp-deck/deck.db`,
   `NODE_ENV=production`, `LOG_LEVEL=info`.
-- Web served by Vite: `http://127.0.0.1:5173`. The image ships an optional shared-password gate — set `OMP_DECK_AUTH_PASSWORD` to require a login before anything serves (or front it with Tailscale/SSH tunnel/a proxy).
+- Web served by Vite: `http://127.0.0.1:5173`. The image ships an optional shared-password gate — set `OMP_DECK_AUTH_PASSWORD` to require a login before anything serves (or front it with Tailscale/SSH tunnel/a proxy). When you bind beyond loopback (`OMP_DECK_HOST=0.0.0.0`), set the gate (or the proxy) at the same time.
+- Config files (`./agent`, `agent.db` + sidecars) are never auto-created — the launcher fails loudly with the var to set. Only managed state (`./data`, `./workspace`, `./.deck-dev/`, empty sidecars) is auto-created at start.
 
 **Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). Runs host networking — no `ports:` section; dev sets `OMP_DECK_HOST=127.0.0.1` so the server binds the host loopback only; plain HTTP by default — HTTPS when dev certs exist under `apps/web/ssl/` (`ca`/`server`/`server-key.pem`), in which case Vite serves HTTPS:
 
 - Ports: `8789` (server) + `5174` (Vite) — served on the host loopback, not published.
-- Data/agent/workspace live under `./.deck-dev/` — dev-owned, never prod's live data. `agent.db` (+ WAL/shm) seeded once by the launcher from the prod store on first boot, never re-seeded. The real `./kb`, `./skills`, `./agent/{agents,commands}` bind-mount READ-ONLY; dev workspace is `./.deck-dev/workspace`.
+- Data/agent/workspace live under `./.deck-dev/` by default — dev-owned, never prod's live data; override with `OMP_DECK_DEV_DATA_DIR` / `OMP_DECK_DEV_AGENT_DIR` / `OMP_DECK_DEV_WORKSPACE`. `agent.db` (+ WAL/shm) seeded once by the launcher from the prod store (`OMP_DECK_AGENT_DB_HOST`) on first boot, never re-seeded once it exists. The real `./kb`, `./skills`, `./agent/{agents,commands,models.yml,config.yml}` bind-mount READ-ONLY; dev workspace is `./.deck-dev/workspace`.
 - Web served by Vite: `http://127.0.0.1:5174`. Stop via the launcher.
 
 **`.env` story.** Two layers, different files:
-- The repo-root `.env` (gitignored) is the compose-level override — `docker compose` interpolates it against the worktree's `docker-compose.yml`. `.env.example` (committed) documents what it can carry: the host-level bind-mount vars (`OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_PROJECTS_BASE_DIR` / `OMP_DECK_WORKSPACE` / `OMP_DECK_SKILLS_HOST` / `OMP_DECK_AGENTS_HOST` / `OMP_DECK_COMMANDS_HOST` / `OMP_DECK_SESSIONS_HOST` / `OMP_DECK_BLOBS_HOST` / `OMP_DECK_SKILLS_DIR_HOST`), not the container-side runtime `OMP_DECK_*` values (those live in the compose file).
+- The repo-root `.env` (gitignored) is the compose-level override — `docker compose` interpolates it against the worktree's `docker-compose.yml`. `.env.example` (committed) documents what it can carry: the host-level bind-mount vars (`OMP_DECK_AGENT_DIR_HOST` / `OMP_DECK_SKILLS_HOST` / `OMP_DECK_AGENTS_HOST` / `OMP_DECK_COMMANDS_HOST` / `OMP_DECK_SESSIONS_HOST` / `OMP_DECK_BLOBS_HOST` / `OMP_DECK_AGENT_DB_HOST` / `OMP_DECK_MODELS_YML_HOST` / `OMP_DECK_CONFIG_YML_HOST` / `OMP_DECK_EXTENSION_HOST` / `OMP_DECK_EXTENSION_CONTAINER_PATH` / `OMP_DECK_PLUGINS_HOST` / `OMP_DECK_MARKETPLACES_HOST` / `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_WORKSPACE` / `OMP_DECK_PROJECTS_BASE_DIR` / `OMP_DECK_DOCS_HOST` / `OMP_DECK_DOWNLOADS_HOST` / `OMP_DECK_PICTURES_HOST` / `OMP_DECK_SSL_DIR_HOST` / `OMP_DECK_HOST_HOME`, plus the dev-only `OMP_DECK_DEV_DATA_DIR` / `OMP_DECK_DEV_WORKSPACE` / `OMP_DECK_DEV_AGENT_DIR`), not the container-side runtime `OMP_DECK_*` values (those live in the compose file).
 - Settings → Env UI writes the deck-managed `.env` inside the data dir (`<dataDir>/.env`, e.g. `./data/.env` on the host in the container) — the deck's own runtime layer, not the compose `.env`. It carries the `OMP_DECK_*` runtime overrides and takes effect after the server restarts, once any process-env override is removed.
 
 ## Variable reference
@@ -63,10 +64,11 @@ Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_HOST` | `127.0.0.1` | yes | Bind host. Dev sets `127.0.0.1`. Prod binds `127.0.0.1` by default; set `0.0.0.0` to expose it beyond loopback — and then set `OMP_DECK_AUTH_PASSWORD` (or front it with a proxy/tunnel) at the same time. |
+| `OMP_DECK_HOST` | `127.0.0.1` | yes | Bind host. Dev sets `127.0.0.1`. Prod binds `127.0.0.1` by default — set `0.0.0.0` to expose it beyond loopback — and then set `OMP_DECK_AUTH_PASSWORD` (or front it with a proxy/tunnel) at the same time. |
 | `OMP_DECK_PORT` | `8788` | yes | HTTP + WebSocket port. Prod `8788`; dev `8789`. |
 | `OMP_DECK_WEB_PORT` | `5173` | yes | Vite server port — serves the web in prod (`5173`) and dev (`5174`). Proxies `/api` and `/ws` to `OMP_DECK_PORT`. |
 | `OMP_DECK_API_BASE` | derived | no | Loopback URL standalone bridge processes use. Derived from host+port when unset. |
+| `OMP_DECK_AUTH_PASSWORD` | _(unset — gate off)_ | yes | Shared-password gate at the HTTP edge: `/login` page, rate-limited logins + audit log. Unset = no gate (the server logs a loud warning when bound beyond loopback). |
 
 ### Workspaces
 
