@@ -19,6 +19,7 @@ import type { MarketplaceService } from "./marketplace-service.ts";
 import type { SkillsService } from "./skills-service.ts";
 import type { AgentsService } from "./agents-service.ts";
 import type { KbService } from "./kb-service.ts";
+import type { MemoryService } from "./memory-service.ts";
 
 function makeConfig(): Config {
 	return {
@@ -89,6 +90,7 @@ function buildApp(bridge: AgentBridge) {
 		{} as SkillsService,
 		{} as AgentsService,
 		{} as KbService,
+		{} as MemoryService,
 	);
 }
 

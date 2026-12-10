@@ -1025,6 +1025,8 @@ export type ServerFrame =
 	| { type: "skills_changed" }
 	/** Broadcast frame: any KB file under the watched root mutated. Clients refetch. */
 	| { type: "kb_changed" }
+	/** Broadcast frame: any memory file under the watched memory root mutated. Clients refetch. */
+	| { type: "memory_changed" }
 	/** OAuth: SDK has produced the consent URL; client opens it in a new tab. */
 	| {
 			type: "oauth_consent";
@@ -1855,4 +1857,132 @@ export interface OAuthManualCodeRequest {
 export interface OAuthPromptReplyRequest {
 	promptId: string;
 	answer: string;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Memory manager (deck-managed flat-markdown store under ./data/memory/)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Kind of memory entry — matches the top-level subdirectory it lives in. */
+export type MemoryEntryKind = "fact" | "session" | "preference" | "hub";
+
+export interface MemoryListEntry {
+	/** Forward-slash memory-relative path, e.g. "facts/dark-mode.md". */
+	path: string;
+	/** Display title — frontmatter `name` if set, else filename stem. */
+	title: string;
+	/** Top-level entry type (matches the parent dir). */
+	kind: MemoryEntryKind;
+	/** ISO timestamp of last edit; omitted if unknown. */
+	mtime?: string;
+	/** Bytes; omitted for directories. */
+	size?: number;
+}
+
+export interface MemoryTreeEntry extends MemoryListEntry {}
+
+export interface MemoryTreeResponse {
+	/** Root-relative or "." for the top level. */
+	path: string;
+	dirs: MemoryTreeEntry[];
+	files: MemoryTreeEntry[];
+}
+
+export interface MemoryFileResponse {
+	path: string;
+	/** Absolute path on the server — for display/copy purposes. */
+	absolutePath: string;
+	/** Parsed frontmatter (or `undefined` when absent or invalid). */
+	frontmatter?: MemoryFrontmatter;
+	frontmatterError?: string;
+	/** Body with the frontmatter block stripped. */
+	body: string;
+	/** Full file content, frontmatter included. */
+	rawContent: string;
+	/** Entry kind derived from parent directory. */
+	kind: MemoryEntryKind;
+	size: number;
+	/** ISO timestamp of the last edit; omitted if unknown. */
+	mtime?: string;
+}
+
+export interface MemoryFrontmatter {
+	name?: string;
+	type?: MemoryEntryKind;
+	created?: string;
+	updated?: string;
+	tags?: string[];
+	source?: string;
+	[key: string]: unknown;
+}
+
+/** Result of a create/update (PUT/POST /api/memory/file). */
+export interface MemorySaveResult {
+	ok: boolean;
+	path?: string;
+	kind?: MemoryEntryKind;
+	created?: boolean;
+	/** Reason code when ok is false. */
+	reason?:
+		| "invalid-path"
+		| "invalid-frontmatter"
+		| "not-found"
+		| "conflict"
+		| "invalid-kind"
+		| "unknown";
+	/** Human-readable message when refused. */
+	detail?: string;
+}
+
+export type MemorySearchMatchKind = "title" | "tag" | "body";
+
+export interface MemorySearchResult {
+	path: string;
+	title: string;
+	kind: MemoryEntryKind;
+	score: number;
+	matchKind: MemorySearchMatchKind;
+	/** Body-context snippet centered on the first body match; empty otherwise. */
+	snippet: string;
+}
+
+export interface MemorySearchResponse {
+	query: string;
+	results: MemorySearchResult[];
+	totalMatches: number;
+	truncated: boolean;
+}
+
+export interface MemoryStatusResponse {
+	/** Resolved absolute root. */
+	root: string;
+	/** True when the memory root directory exists and is initialized. */
+	exists: boolean;
+	/** Count of markdown files under the root (excluding index.md). */
+	fileCount: number;
+	/** Root-relative index.md content; undefined when not initialized. */
+	index?: string;
+}
+
+export interface MemoryPromoteRequest {
+	/** Forward-slash memory-relative path of a `facts/<slug>.md` file. */
+	path: string;
+	/** Destination KB subfolder (e.g. "memory"); defaults to "memory". */
+	dest?: string;
+	/** Slug for the promoted article; defaults to the source file stem. */
+	slug?: string;
+}
+
+export interface MemoryPromoteResponse {
+	ok: boolean;
+	/** KB-relative path of the created article; omitted on failure. */
+	promotedPath?: string;
+	reason?:
+		| "invalid-path"
+		| "not-a-memory"
+		| "not-a-fact"
+		| "memory-dest"
+		| "conflict"
+		| "unknown";
+	detail?: string;
 }

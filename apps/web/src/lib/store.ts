@@ -118,6 +118,8 @@ interface StoreState {
 	 * `CapabilitiesView` without polling.
 	 */
 	skillsChangeCounter: number;
+	/** Counter for memory_changed broadcasts. */
+	memoryChangeCounter: number;
 
 	/**
 	 * Counter for `kb_changed` broadcasts. Bumped on any mutation under the
@@ -240,6 +242,7 @@ export const useStore = create<StoreState>()(
 		tasksChangeCounter: 0,
 		skillsChangeCounter: 0,
 		kbChangeCounter: 0,
+		memoryChangeCounter: 0,
 		pendingDialogs: {},
 		heartbeat: null,
 		notifications: [],
@@ -596,6 +599,10 @@ function handleFrame(
 
 		case "kb_changed":
 			set((s) => ({ kbChangeCounter: s.kbChangeCounter + 1 }));
+			return;
+
+		case "memory_changed":
+			set((s) => ({ memoryChangeCounter: s.memoryChangeCounter + 1 }));
 			return;
 
 		case "ext_ui_dialog_open":

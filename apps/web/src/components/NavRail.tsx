@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Inbox, KanbanSquare, MessagesSquare, Plug, Settings, Sparkles, Store } from "lucide-react";
+import { BookOpen, Clock, Inbox, KanbanSquare, MessagesSquare, Plug, Settings, Sparkles, Store, Brain } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +14,7 @@ const ITEMS: ReadonlyArray<{
 	{ to: "/marketplace", label: "Marketplace", icon: Store },
 	{ to: "/capabilities", label: "Capabilities", icon: Sparkles },
 	{ to: "/kb", label: "Knowledge", icon: BookOpen },
+	{ to: "/memory", label: "Memory", icon: Brain },
 	{ to: "/integrations", label: "Integrations", icon: Plug },
 ];
 

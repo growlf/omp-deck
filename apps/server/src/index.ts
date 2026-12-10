@@ -38,7 +38,9 @@ import { SkillsService } from "./skills-service.ts";
 import { AgentsService } from "./agents-service.ts";
 import { startSkillsWatcher } from "./skills-watcher.ts";
 import { KbService, resolveKbRoot } from "./kb-service.ts";
+import { MemoryService, resolveMemoryRoot } from "./memory-service.ts";
 import { startKbWatcher } from "./kb-watcher.ts";
+import { startMemoryWatcher } from "./memory-watcher.ts";
 import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls";
 import { KbProtocolHandler } from "./kb-protocol.ts";
 import { installStarterSkills } from "./starter-skills.ts";
@@ -125,6 +127,7 @@ async function main(): Promise<void> {
 	const skillsService = new SkillsService(config, marketplaceService);
 	const agentsService = new AgentsService(config);
 	const kbService = new KbService({ root: resolveKbRoot() });
+	const memoryService = new MemoryService({ root: resolveMemoryRoot() });
 	const router = buildRouter(
 		bridge,
 		config,
@@ -134,10 +137,12 @@ async function main(): Promise<void> {
 		skillsService,
 		agentsService,
 		kbService,
+		memoryService,
 		{ restartServer: () => scheduleRestart(server) },
 	);
 	const skillsWatcherDispose = startSkillsWatcher(config);
 	const kbWatcherDispose = startKbWatcher(kbService);
+	const memoryWatcherDispose = startMemoryWatcher(memoryService);
 	const ws = new WsHub(bridge);
 
 	// Self-signed TLS, prod only — the same CA the browser trusts via
@@ -313,6 +318,11 @@ async function main(): Promise<void> {
 			kbWatcherDispose();
 		} catch (err) {
 			log.error(`kb watcher dispose threw`, err);
+		}
+		try {
+			memoryWatcherDispose();
+		} catch (err) {
+			log.error(`memory watcher dispose threw`, err);
 		}
 		try {
 			await autoStartDone; // settle in-flight auto-start before stopping
