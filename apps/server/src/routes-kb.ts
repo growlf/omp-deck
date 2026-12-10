@@ -82,6 +82,39 @@ export function buildKbRouter(service: KbService): Hono {
 		}
 	});
 
+	app.get("/kb/lint", async (c) => {
+		try {
+			const body = await service.lint();
+			return c.json(body);
+		} catch (err) {
+			log.error(`lint failed`, err);
+			return c.json({ error: String(err) }, 500);
+		}
+	});
+
+	app.post("/kb/promote", async (c) => {
+		let body: { path?: unknown; dest?: unknown; slug?: unknown };
+		try {
+			body = (await c.req.json()) as { path?: unknown; dest?: unknown; slug?: unknown };
+		} catch {
+			return c.json({ error: "invalid json" }, 400);
+		}
+		if (typeof body.path !== "string" || !body.path.trim()) {
+			return c.json({ error: "path (string) required" }, 400);
+		}
+		try {
+			const result = await service.promote(
+				body.path,
+				typeof body.dest === "string" ? body.dest : undefined,
+				typeof body.slug === "string" ? body.slug : undefined,
+			);
+			return c.json(result);
+		} catch (err) {
+			log.error(`POST /kb/promote failed`, err);
+			return c.json({ error: String(err) }, 500);
+		}
+	});
+
 	app.get("/kb/graph", async (c) => {
 		try {
 			const body = await service.getGraph();

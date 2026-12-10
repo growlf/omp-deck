@@ -1,6 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
 	ArrowLeft,
+	ArrowUpRight,
+	AlertTriangle,
 	BookOpen,
 	ChevronDown,
 	ChevronRight,
@@ -13,8 +15,10 @@ import {
 	Link2,
 	Link2Off,
 	Loader2,
-	Pencil,
 	Network,
+	Pencil,
+	CircleDashed,
+	ShieldCheck,
 	Save,
 	Search,
 	X,
@@ -27,7 +31,7 @@ import type { KbBacklink, KbFileResponse, KbTreeEntry, KbTreeResponse } from "@o
 
 import { Layout } from "@/components/Layout";
 import { CopyButton } from "@/lib/CopyButton";
-import { kbApi, type KbStatusResponse } from "@/lib/kb-api";
+import { kbApi, type KbLintResponse, type KbStatusResponse } from "@/lib/kb-api";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { KbGraphPane } from "./KbGraphPane";
@@ -119,6 +123,37 @@ export function KbView() {
 		[params, setParams],
 	);
 
+	// Lint panel — on-demand check of the wiki against the graph/frontmatter
+	// invariants. Kept in-memory; no polling.
+	const [lintOpen, setLintOpen] = useState(false);
+	const [lint, setLint] = useState<KbLintResponse | null>(null);
+	const [lintLoading, setLintLoading] = useState(false);
+	const openLint = useCallback(() => {
+		setLintOpen((open) => {
+			if (!open) {
+				setLintLoading(true);
+				kbApi
+					.lint()
+					.then((r) => setLint(r))
+					.catch(() => setLint(null))
+					.finally(() => setLintLoading(false));
+			}
+			return !open;
+		});
+	}, []);
+	const lintFindingCount = lint ? lint.summary.unresolvedLinks + lint.summary.frontmatterErrors + lint.summary.frontmatterWarnings + lint.summary.orphans : 0;
+	const navigateFromLint = useCallback(
+		(p: string) => {
+			const next = new URLSearchParams(params);
+			next.set("path", p);
+			if (viewMode === "graph") next.set("view", "graph");
+			setParams(next, { replace: false });
+			setMobileDetailOpen(true);
+			setLintOpen(false);
+		},
+		[params, setParams, viewMode],
+	);
+
 	return (
 		<>
 		<Layout
@@ -149,16 +184,27 @@ export function KbView() {
 						/>
 					) : (
 						<>
-							<KbTopBar
-								currentPath={currentPath}
-								mobileDetailOpen={mobileDetailOpen}
-								viewMode={viewMode}
-								onViewMode={setViewMode}
-								onBack={() => {
-									setMobileDetailOpen(false);
-									setCurrentPath(undefined);
-								}}
+						<KbTopBar
+							currentPath={currentPath}
+							mobileDetailOpen={mobileDetailOpen}
+							viewMode={viewMode}
+							onViewMode={setViewMode}
+							onBack={() => {
+								setMobileDetailOpen(false);
+								setCurrentPath(undefined);
+							}}
+							lintOpen={lintOpen}
+							lintFindingCount={lintFindingCount}
+							onLint={openLint}
+						/>
+						{lintOpen ? (
+							<LintPanel
+								report={lint}
+								loading={lintLoading}
+								onClose={() => setLintOpen(false)}
+								onNavigate={navigateFromLint}
 							/>
+						) : null}
 							{viewMode === "graph" ? (
 								<div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
 									<div
@@ -270,12 +316,18 @@ function KbTopBar({
 	viewMode,
 	onViewMode,
 	onBack,
+	lintOpen,
+	lintFindingCount,
+	onLint,
 }: {
 	currentPath: string | undefined;
 	mobileDetailOpen: boolean;
 	viewMode: "file" | "graph";
 	onViewMode: (v: "file" | "graph") => void;
 	onBack: () => void;
+	lintOpen: boolean;
+	lintFindingCount: number;
+	onLint: () => void;
 }) {
 	return (
 		<div className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-paper px-3">
@@ -318,6 +370,23 @@ function KbTopBar({
 				>
 					<Network className="h-3.5 w-3.5" />
 					Graph
+				</button>
+				<button
+					type="button"
+					onClick={onLint}
+					title="Wiki lint — unresolved links, frontmatter, orphans"
+					className={cn(
+						"inline-flex h-6 items-center gap-1.5 rounded px-2 transition-colors",
+						lintOpen ? "bg-accent-soft/50 text-ink" : "text-ink-3 hover:text-ink",
+					)}
+				>
+					<ShieldCheck className="h-3.5 w-3.5" />
+					Lint
+					{lintFindingCount > 0 ? (
+						<span className="rounded-full bg-warning-soft/40 px-1.5 text-[10px] font-semibold text-warning">
+								{lintFindingCount}
+						</span>
+					) : null}
 				</button>
 			</div>
 		</div>
@@ -661,6 +730,8 @@ function KbFilePane({
 	const dirty = draft !== null && file !== null && draft !== file.rawContent;
 	const editing = draft !== null;
 
+	const [promoting, setPromoting] = useState(false);
+	const [promoteError, setPromoteError] = useState<string | undefined>();
 	useEffect(() => {
 		// Don't blow away the user's buffer when the watcher fires for a
 		// file they're editing — defer the refetch until they exit edit mode.
@@ -714,6 +785,32 @@ function KbFilePane({
 			setSaving(false);
 		}
 	}, [draft, file]);
+	const promote = useCallback(async () => {
+		if (!file) return;
+		const dest = prompt(
+			"Promote to KB article — destination subtree (KB-relative, empty = top level):",
+			"",
+		);
+		if (dest === null) return; // cancelled
+		const slug = prompt("Slug (optional, blank = derived from title):", "");
+		if (slug === null) return;
+		setPromoting(true);
+		setPromoteError(undefined);
+		try {
+			const result = await kbApi.promote(file.path, dest.trim() || undefined, slug.trim() || undefined);
+			if (!result.ok) {
+				setPromoteError(result.detail ?? result.reason ?? "promote failed");
+				return;
+			}
+			const promoted = result.promotedPath ?? "";
+			setFile(await kbApi.file(file.path));
+			onNavigate(promoted);
+		} catch (e) {
+			setPromoteError(String((e as Error).message ?? e));
+		} finally {
+			setPromoting(false);
+		}
+	}, [file, onNavigate]);
 
 	// Ctrl/Cmd-S saves; Esc discards.
 	useEffect(() => {
@@ -813,6 +910,18 @@ function KbFilePane({
 									<Pencil className="h-3.5 w-3.5" />
 									Edit
 								</button>
+							{path.startsWith("thoughts/") ? (
+								<button
+									type="button"
+									onClick={() => void promote()}
+									disabled={promoting}
+									className="btn-ghost inline-flex h-7 items-center gap-1 px-2 text-xs disabled:opacity-50"
+									title="Promote to a KB article"
+								>
+									{promoting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowUpRight className="h-3.5 w-3.5" />}
+									Promote
+								</button>
+							) : null}
 								{onClose ? (
 									<button
 										type="button"
@@ -836,6 +945,11 @@ function KbFilePane({
 				{saveError ? (
 					<div className="mt-2 rounded-md border border-danger/30 bg-danger/10 px-2 py-1 font-mono text-2xs text-danger">
 						save failed: {saveError}
+					</div>
+				) : null}
+				{promoteError ? (
+					<div className="mt-2 rounded-md border border-danger/30 bg-danger/10 px-2 py-1 font-mono text-2xs text-danger">
+						promote failed: {promoteError}
 					</div>
 				) : null}
 			</div>
@@ -1193,6 +1307,87 @@ function CopyablePre({ children, ...rest }: React.HTMLAttributes<HTMLPreElement>
 		<div className="group relative">
 			<pre {...rest}>{children}</pre>
 			<CopyButton />
+		</div>
+	);
+}
+
+function LintPanel({
+	report,
+	loading,
+	onClose,
+	onNavigate,
+}: {
+	report: KbLintResponse | null;
+	loading: boolean;
+	onClose: () => void;
+	onNavigate: (p: string) => void;
+}) {
+	const summary = report?.summary;
+	const total = summary
+		? summary.unresolvedLinks + summary.frontmatterErrors + summary.frontmatterWarnings + summary.orphans
+		: 0;
+
+	return (
+		<div className="shrink-0 border-b border-line bg-paper-2">
+			<div className="flex h-9 items-center gap-2 border-b border-line px-3">
+				<ShieldCheck className="h-3.5 w-3.5 text-accent" />
+				<span className="text-xs font-medium text-ink">Wiki lint</span>
+				{summary ? (
+					<span className="ml-1 flex flex-wrap items-center gap-1 text-[11px] text-ink-3">
+						{summary.unresolvedLinks > 0 && <span>{summary.unresolvedLinks} unresolved</span>}
+						{summary.frontmatterErrors > 0 && <span className="text-error">{summary.frontmatterErrors} invalid</span>}
+						{summary.frontmatterWarnings > 0 && <span className="text-warning">{summary.frontmatterWarnings} missing meta</span>}
+						{summary.orphans > 0 && <span>{summary.orphans} orphan</span>}
+					</span>
+				) : null}
+				<button
+					type="button"
+					onClick={onClose}
+					aria-label="Close lint"
+					className="ml-auto flex h-6 w-6 items-center justify-center rounded text-ink-3 transition-colors hover:bg-paper-3 hover:text-ink"
+				>
+					<X className="h-3.5 w-3.5" />
+				</button>
+			</div>
+			{loading && !report ? (
+				<div className="flex items-center gap-2 px-3 py-3 text-xs text-ink-3">
+					<Loader2 className="h-3.5 w-3.5 animate-spin" />
+					Checking the wiki…
+				</div>
+			) : !report ? (
+				<div className="px-3 py-3 text-xs text-error">Could not load lint report.</div>
+			) : total === 0 ? (
+				<div className="px-3 py-3 text-xs text-ink-3">
+					Clean — no unresolved links, invalid frontmatter, or orphan files.
+				</div>
+			) : (
+				<ul className="max-h-56 divide-y divide-line/60 overflow-y-auto">
+					{report.findings.map((f, i) => (
+						<li key={`${f.path}:${f.kind}:${i}`}>
+							<button
+								type="button"
+								onClick={() => onNavigate(f.path)}
+								className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-paper-3"
+							>
+								{f.kind === "unresolved-link" ? (
+									<Link2Off className="h-3.5 w-3.5 shrink-0 text-error" />
+								) : f.kind === "frontmatter-error" ? (
+									<AlertTriangle className="h-3.5 w-3.5 shrink-0 text-error" />
+								) : f.kind === "frontmatter-warning" ? (
+									<AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" />
+								) : (
+									<CircleDashed className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+								)}
+								<span className="shrink-0 font-mono text-[11px] text-ink-2">{f.path}</span>
+								<span className="truncate text-[11px] text-ink-3">
+									{f.detail}
+									{f.reason ? <span className="opacity-70"> · {f.reason}</span> : null}
+								</span>
+							</button>
+						</li>
+					))}
+				</ul>
+			)}
 		</div>
 	);
 }

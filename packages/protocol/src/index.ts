@@ -671,6 +671,76 @@ export interface KbBacklink {
 	label: string;
 }
 
+/**
+ * One lint finding for the KB tree. `path` is the kb-relative file that
+ * owns the issue; `kind` is the violation family; `detail` is a short
+ * human-readable message (raw link text, missing key name, etc.);
+ * `reason` explains why a wikilink failed to resolve.
+ */
+export interface KbLintFinding {
+	/** Forward-slash kb-relative path of the file that owns the finding. */
+	path: string;
+	/** Finding family. */
+	kind: "unresolved-link" | "frontmatter-error" | "frontmatter-warning" | "orphan";
+	/** Short human-readable detail (raw link text, missing key name, etc.). */
+	detail: string;
+	/** Why resolution failed for unresolved-link findings. */
+	reason?: "no-match" | "ambiguous-stem" | "outside-kb";
+}
+
+/**
+ * `GET /api/kb/lint` response — a full-tree health report. Findings are
+ * capped only by the tree size; there is no truncation flag because the
+ * report is meant to be small (a handful of per-file issues, not a dump).
+ */
+export interface KbLintResponse {
+	/** Total indexed files considered. */
+	fileCount: number;
+	/** All findings, grouped by file, one entry per issue. */
+	findings: KbLintFinding[];
+	/** Per-family counts (sum of `findings` by kind). */
+	summary: {
+		unresolvedLinks: number;
+		frontmatterErrors: number;
+		frontmatterWarnings: number;
+		orphans: number;
+	};
+}
+
+/**
+ * `POST /api/kb/promote` — turn an ephemeral thought into a canonical KB
+ * article. The request names the thought file; `dest` is an optional
+ * KB-relative subtree (default: KB top level); `slug` overrides the slug
+ * derived from the thought title. The server mirrors the CLI promote:
+ * refuses destinations outside the KB root or inside thoughts/, refuses
+ * a target that already exists (creates a suffixed sibling instead).
+ */
+export interface KbPromoteRequest {
+	/** Forward-slash kb-relative path of the thought file (must live under thoughts/). */
+	path: string;
+	/** Optional KB-relative destination subtree (default: KB top level). */
+	dest?: string;
+	/** Optional override for the slug derived from the thought title. */
+	slug?: string;
+}
+
+/** `POST /api/kb/promote` response. */
+export interface KbPromoteResponse {
+	/** `ok` on success; otherwise a machine-readable refusal reason. */
+	ok: boolean;
+	/** Forward-slash kb-relative path of the created article. */
+	promotedPath?: string;
+	/** Reason the request was refused (invalid-path | not-a-thought | outside-root | thoughts-dest | target-exists). */
+	reason?:
+		| "invalid-path"
+		| "not-a-thought"
+		| "outside-root"
+		| "thoughts-dest"
+		| "target-exists";
+	/** Human-readable message when refused. */
+	detail?: string;
+}
+
 export interface KbBacklinksResponse {
 	path: string;
 	backlinks: KbBacklink[];

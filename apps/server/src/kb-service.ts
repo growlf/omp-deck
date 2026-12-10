@@ -38,7 +38,10 @@ import type {
 	KbGraphNode,
 	KbGraphResponse,
 	KbTreeEntry,
+	KbLintFinding,
 	KbTreeResponse,
+	KbLintResponse,
+	KbPromoteResponse,
 	KbWikilink,
 	KbSearchMatchKind,
 	KbSearchResponse,
@@ -488,6 +491,106 @@ export class KbService {
 		return shapeGraphResponse(this.graphCache);
 	}
 
+	/**
+	 * Full-tree lint report over every indexed markdown file. Cheap at
+	 * v1 scale (~1k files): reads each file once and reuses the graph pass
+	 * for degrees, so the only per-file work is frontmatter + wikilink
+	 * extraction. Returns a flat list of findings (one per issue, not per
+	 * file) plus per-family counts for the top-bar summary.
+	 *
+	 * The summary counts are derived from the same findings array so they
+	 * always agree with the detail list. Findings are grouped per file
+	 * (findings appear in file-walk order), the caller can sort if it wants.
+	 */
+	async lint(): Promise<KbLintResponse> {
+		await this.ensureIndex();
+		if (!this.graphCache) {
+			this.graphCache = await this.buildGraph();
+		}
+		// Orphan check uses graph degrees. `thoughts/` is excluded: those
+		// files are disposable and a link-free thought is a normal state,
+		// not a lint finding.
+		const orphanPaths = new Set<string>();
+		for (const node of this.graphCache.nodes) {
+			if (node.inbound === 0 && node.outbound === 0 && !node.path.startsWith("thoughts/")) {
+				orphanPaths.add(node.path);
+			}
+		}
+
+		const findings: KbLintFinding[] = [];
+		for (const r of this.records) {
+			let raw: string | undefined;
+			try {
+				raw = await readFile(r.absPath, "utf8");
+			} catch {
+				continue; // file vanished between index and read; skip
+			}
+			const { frontmatter, frontmatterError, body } = parseFrontmatter(raw);
+			const isThoughts = r.relPath.startsWith("thoughts/");
+
+			if (frontmatterError) {
+				findings.push({
+					path: r.relPath,
+					kind: "frontmatter-error",
+					detail: frontmatterError,
+				});
+			} else if (!isThoughts) {
+				// Warning-level (never fails the file): canonical wiki files
+				// are expected to carry `type` and `created` in frontmatter.
+				// Thoughts files use a different frontmatter shape (id /
+				// created / categories), so the warning doesn't apply there.
+				if (typeof frontmatter.type !== "string" || !frontmatter.type.trim()) {
+					findings.push({
+						path: r.relPath,
+						kind: "frontmatter-warning",
+						detail: "missing 'type' in frontmatter",
+					});
+				}
+				if (typeof frontmatter.created !== "string" || !frontmatter.created.trim()) {
+					findings.push({
+						path: r.relPath,
+						kind: "frontmatter-warning",
+						detail: "missing 'created' in frontmatter",
+					});
+				}
+			}
+
+			const wikilinks = this.extractWikilinks(body, r.dir);
+			for (const wl of wikilinks) {
+				if (wl.resolved) continue;
+				findings.push({
+					path: r.relPath,
+					kind: "unresolved-link",
+					detail: wl.raw,
+					reason: wl.unresolvedReason,
+				});
+			}
+
+			if (orphanPaths.has(r.relPath)) {
+				findings.push({
+					path: r.relPath,
+					kind: "orphan",
+					detail: "no inbound or outbound wikilinks",
+				});
+			}
+		}
+
+		const summary = {
+			unresolvedLinks: 0,
+			frontmatterErrors: 0,
+			frontmatterWarnings: 0,
+			orphans: 0,
+		};
+		for (const f of findings) {
+			if (f.kind === "unresolved-link") summary.unresolvedLinks += 1;
+			else if (f.kind === "frontmatter-error") summary.frontmatterErrors += 1;
+			else if (f.kind === "frontmatter-warning") summary.frontmatterWarnings += 1;
+			else if (f.kind === "orphan") summary.orphans += 1;
+		}
+
+		return { fileCount: this.records.length, findings, summary };
+	}
+
 	async getBacklinks(subpath: string): Promise<KbBacklinksResponse | undefined> {
 		await this.ensureIndex();
 		const cleanRel = normalizeRel(subpath);
@@ -516,6 +619,138 @@ export class KbService {
 	 * revisit if the kb grows past 5k or queries get hammered). The first
 	 * body hit is centered into a 160-char snippet.
 	 */
+	/**
+	 * Promote an ephemeral thought into a canonical KB article. Mirrors the
+	 * CLI `thoughts.py promote`: reads the thought, derives a slug, writes
+	 * a stub article (frontmatter: type/created/updated/tags/promoted-from),
+	 * and appends the thought back-link. Refuses destinations outside the
+	 * KB root or inside thoughts/. Never mutates the source thought file.
+	 */
+	async promote(
+		subpath: string,
+		dest?: string,
+		slugOverride?: string,
+	): Promise<KbPromoteResponse> {
+		await this.ensureIndex();
+		const cleanRel = normalizeRel(subpath);
+		if (!cleanRel) {
+			return { ok: false, reason: "invalid-path", detail: "path is empty" };
+		}
+		if (this.pathIsExcluded(cleanRel)) {
+			return { ok: false, reason: "invalid-path", detail: "path is excluded" };
+		}
+		if (!cleanRel.startsWith("thoughts/")) {
+			return {
+				ok: false,
+				reason: "not-a-thought",
+				detail: "source must live under thoughts/",
+			};
+		}
+		const abs = this.resolveAbs(cleanRel);
+		if (!abs || !existsSync(abs)) {
+			return { ok: false, reason: "invalid-path", detail: "thought file not found" };
+		}
+
+		// Destination validation (default: KB top level).
+		const rawDest = (dest ?? "").trim().replace(/^\/+|\/+$/g, "");
+		let targetAbs: string;
+		if (rawDest) {
+			const cleanDest = normalizeRel(rawDest);
+			if (!cleanDest) {
+				return { ok: false, reason: "invalid-path", detail: "dest is invalid" };
+			}
+			if (this.pathIsExcluded(cleanDest)) {
+				return { ok: false, reason: "invalid-path", detail: "dest is excluded" };
+			}
+			const resolved = this.resolveAbs(cleanDest);
+			if (!resolved) {
+				return { ok: false, reason: "outside-root", detail: "dest escapes the KB root" };
+			}
+			targetAbs = resolved;
+		} else {
+			targetAbs = path.resolve(this.root);
+		}
+		const thoughtsAbs = path.resolve(this.root, "thoughts");
+		if (targetAbs === thoughtsAbs || targetAbs.startsWith(thoughtsAbs + path.sep)) {
+			return {
+				ok: false,
+				reason: "thoughts-dest",
+				detail: "promoted articles must live outside thoughts/",
+			};
+		}
+
+		let raw: string;
+		try {
+			raw = await readFile(abs, "utf8");
+		} catch {
+			return { ok: false, reason: "invalid-path", detail: "thought file not readable" };
+		}
+		const { frontmatter, body } = parseFrontmatter(raw);
+		const createdRaw = frontmatter.created;
+		const createdDate =
+			createdRaw instanceof Date
+				? createdRaw.toISOString().slice(0, 10)
+				: typeof createdRaw === "string" && createdRaw.trim()
+					? createdRaw.trim().split(/\s+/)[0]
+					: new Date().toISOString().slice(0, 10);
+		const today = new Date().toISOString().slice(0, 10);
+
+		const firstLine = body
+			.split("\n")
+			.map((l) => l.trim())
+			.find((l) => l.length > 0) ?? "";
+		const cleanedFirstLine = firstLine.replace(/^#{1,6}\s*/, "");
+		const title = cleanedFirstLine ? cleanedFirstLine.slice(0, 140) : "Promoted thought";
+
+		const quoteLines: string[] = [];
+		let droppedHeading = false;
+		for (const line of body.split("\n")) {
+			const t = line.trim();
+			if (!t) continue;
+			if (!droppedHeading && /^#{1,6}\s/.test(t)) {
+				droppedHeading = true;
+				continue;
+			}
+			quoteLines.push(t);
+		}
+
+		const categories = Array.isArray(frontmatter.categories)
+			? frontmatter.categories.map((c: unknown) => String(c).trim().toLowerCase()).filter(Boolean)
+			: typeof frontmatter.categories === "string"
+				? frontmatter.categories.split(",").map((c: string) => c.trim().toLowerCase()).filter(Boolean)
+				: [];
+
+		const slug = slugOverride?.trim() || slugifyTitle(title);
+		const slugSafe = slug.replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "note";
+
+		// Idempotent sibling suffix on conflict, mirroring the CLI.
+		let targetPath = path.join(targetAbs, `${slugSafe}.md`);
+		let suffix = 2;
+		while (existsSync(targetPath)) {
+			targetPath = path.join(targetAbs, `${slugSafe}-${suffix}.md`);
+			suffix += 1;
+		}
+
+		const tags = ["promoted", ...categories.filter((c) => c !== "promoted")];
+		const tagList = tags.map((t) => JSON.stringify(t)).join(", ");
+		const relSource = cleanRel;
+		const stub = `---\ntype: knowledge\ncreated: ${createdDate}\nupdated: ${today}\ntags: [${tagList}]\npromoted-from: ${relSource}\n---\n\n# ${title}\n\nPromoted from an ephemeral thought: [[${relSource}]]\n\n---\n\n> ${quoteLines.join("\n").replace(/\n/g, "\n> ")}\n`;
+
+		try {
+			await mkdir(path.dirname(targetPath), { recursive: true });
+			const tmp = path.join(path.dirname(targetPath), `.${path.basename(targetPath)}.${process.pid}.${Date.now()}.tmp`);
+			await writeFile(tmp, stub, "utf8");
+			await rename(tmp, targetPath);
+		} catch (err) {
+			log.error(`promote write failed at ${targetPath}`, err);
+			return { ok: false, reason: "invalid-path", detail: "could not write promoted article" };
+		}
+
+		const promotedPath = path.relative(this.root, targetPath).split(path.sep).join("/");
+		this.invalidate();
+		return { ok: true, promotedPath };
+	}
+
 	async search(query: string, limit: number): Promise<KbSearchResponse> {
 		await this.ensureIndex();
 		const q = query.trim().toLowerCase();
@@ -957,6 +1192,11 @@ export class KbService {
 }
 
 // ─── helpers ───────────────────────────────────────────────────────────────
+
+function slugifyTitle(text: string): string {
+	const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+	return words.slice(0, 5).join("-").slice(0, 48).replace(/^-+|-+$/g, "") || "note";
+}
 
 function normalizeRel(p: string): string {
 	if (!p) return "";

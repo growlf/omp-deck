@@ -2,9 +2,13 @@ import type {
 	KbBacklinksResponse,
 	KbFileResponse,
 	KbGraphResponse,
+	KbLintResponse,
+	KbPromoteResponse,
 	KbSearchResponse,
 	KbTreeResponse,
 } from "@omp-deck/protocol";
+
+export type { KbLintResponse, KbPromoteResponse };
 
 const BASE = "/api";
 
@@ -56,6 +60,15 @@ export const kbApi = {
 	},
 	search(q: string, limit = 20): Promise<KbSearchResponse> {
 		return req<KbSearchResponse>(`/kb/search${qs({ q, limit: String(limit) })}`);
+	},
+	lint(): Promise<KbLintResponse> {
+		return req<KbLintResponse>("/kb/lint");
+	},
+	promote(path: string, dest?: string, slug?: string): Promise<KbPromoteResponse> {
+		return req<KbPromoteResponse>("/kb/promote", {
+			method: "POST",
+			body: JSON.stringify({ path, dest, slug }),
+		});
 	},
 	status(): Promise<KbStatusResponse> {
 		return req<KbStatusResponse>("/kb/status");
