@@ -52,6 +52,7 @@ jobs:
       # What IS retryable is a genuine in-job test failure: retry once on
       # macOS (the documented flaky host) with a short backoff.
       - name: test (all workspaces)
+        shell: bash
         run: |
           if [ "${{ matrix.os }}" = "macos-latest" ]; then
             attempt=1
