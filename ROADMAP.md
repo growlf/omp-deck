@@ -38,9 +38,9 @@
   + NavRail entry; file re-read per request (no watcher); missing file → `{ exists: false }`;
   `OMP_DECK_ROADMAP_PATH` env override (prod: `/home/bun/Projects/omp-deck/ROADMAP.md`).
 
-Committed: memory manager (`62ced8e`), lint + promote (`2632504`),
-docs + project AGENTS.md (this file). The hook-only RAG hook lives outside the repo
-(`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked.
+Committed: memory manager (`62ced8e`), lint + promote (`2632504`), roadmap visibility
+(`19a497a`), docs + project AGENTS.md (`5015028`). The hook-only RAG hook lives outside
+the repo (`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked.
 
 ### Deferred (with trigger)
 - **QMD semantic search** — needs local embed + rerank models (~2 GB GGUF); off per
@@ -65,15 +65,16 @@ docs + project AGENTS.md (this file). The hook-only RAG hook lives outside the r
 
 ---
 
-## Current State (as of 2026-11-30)
+## Current State (as of 2026-12-10)
 
 - **Version:** 0.6.1 (from Shreyans13 fork)
 - **Base:** `mcbarlowe/omp-deck@ea2a34f` + Shreyans13's v0.6.0/v0.6.1 changes
 - **Running on:** localhost:8788 (server) + localhost:5173 (Vite frontend)
 - **Dev stack (dev-in-container):** 127.0.0.1:8789 (server) + 127.0.0.1:5174 (Vite) — `docker-compose.dev.yml`, isolated from prod
-- **Working on:** worktree `.wt/livetail-blob` — branch `livetail-blob` @ `edb1409` (squash-merged into `main` via PR #9); this worktree's purpose (workspace UI) is DONE. PR #9 merged 2026-11-30 (`18dab0a`); `main` = `18dab0a`.
+- **Working on:** KB & Memory work — `main` = `19a497a` (4 commits ahead of `origin/main`, unpushed): memory manager (`62ced8e`), lint + promote (`2632504`), roadmap docs + AGENTS.md (`5015028`), roadmap visibility (`19a497a`). `.wt/livetail-blob` purpose DONE (PR #9 merged 2026-11-30, `18dab0a`); worktree is stale. `.wt/livetail-fixes` @ `f66e585` (WIP, unmerged); `.wt/memory-promote-fix` @ `4304d2d` (WIP, unmerged); `.wt/guard-ff-allowlist` merged (PR #20).
 - **Skills:** 115 native skills loaded, no API key required
 - **Git remotes:** `origin` (this fork), `upstream` (Shreyans13/omp-deck)
+- **Sync state (2026-12-10):** `main` is 4 ahead / 1 behind `origin/main` (`0c0ca2d`, PR #22 guard-hook redirect fix + CI caps) — diverged; `upstream/main` is fully contained in `origin/main`. Strict-mode main checkout allows refs-only fetch + fast-forward sync only — a non-fast-forward merge or rebase needs owner approval. `main` is not pushed yet.
 
 ---
 
@@ -81,21 +82,25 @@ docs + project AGENTS.md (this file). The hook-only RAG hook lives outside the r
 
 | # | Phase | Item | Status | Priority | Issue |
 |---|---|---|---|---|---|
-| 1.1 | Dev-in-container | Execute the dev-in-container plan — `docs/plans/dev-in-container.md` (critique log: `docs/plans/dev-in-container-critiques.md`) | DONE — PR #4 merged 2026-11-28 | P0 | — (none ticketed; #6 open) |
-| 1.2 | Dev-in-container hardening | `chore/dev-in-container-wip` — secret scrub, surgical source mounts, honest docs, autoStart off by default | DONE — PR #7 merged 2026-11-30 | P0 | — (none ticketed; #6 open) |
-| 1.3 | Workspace UI | Workspace UI — `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon: `docs/plans/workspaces-notes.md`). W0–W9 executed on disk (`46f6219` helpers → `e3ce228` P3 fixes, `e59d620` review fixes); acceptance 15/15 green (isolated stack, playwright); P3s + review findings resolved; PR #9 merged 2026-11-30 | DONE — PR #9 merged 2026-11-30 (`18dab0a`) | P0 | — (none ticketed; #6 open) |
+| 1.1 | Dev-in-container | Execute the dev-in-container plan — `docs/plans/dev-in-container.md` (critique log: `docs/plans/dev-in-container-critiques.md`) | DONE — PR #4 merged 2026-11-28 | P0 | — (none ticketed) |
+| 1.2 | Dev-in-container hardening | `chore/dev-in-container-wip` — secret scrub, surgical source mounts, honest docs, autoStart off by default | DONE — PR #7 merged 2026-11-30 | P0 | — (none ticketed) |
+| 1.3 | Workspace UI | Workspace UI — `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon: `docs/plans/workspaces-notes.md`). W0–W9 executed on disk (`46f6219` helpers → `e3ce228` P3 fixes, `e59d620` review fixes); acceptance 15/15 green (isolated stack, playwright); P3s + review findings resolved; PR #9 merged 2026-11-30 | DONE — PR #9 merged 2026-11-30 (`18dab0a`) | P0 | — (none ticketed) |
 
-> Issue is `—`: issues are now enabled — open `#6` (LAN login validation) is not ticketed in this table; PR #3 (local model defaults) is not in this roadmap either; both flagged in "Open Forge Items" below.
+> Issue is `—`: issues are enabled — on 2026-12-10 nothing is open (no un-merged PRs, no open issues; `#6` closed and PR #3 merged on 2026-11-30/12-09). No roadmap row needed for either.
 
 ## Next Up — the very next thing
 
-**Item 1.3 — Workspace UI** — DONE. In worktree `.wt/livetail-blob`, branch `livetail-blob` (the workspace-UI workstream; this worktree's purpose). W0–W9 executed, acceptance 15/15 green (isolated stack @ 8740), P3s + review findings (M1 handleValidate race, M2 useWorkspaces test coverage) resolved in `e59d620`. Fresh-context re-review: MERGE-READY. PR #9 merged 2026-11-30 (`18dab0a`, 19 commits squashed). `main` = `18dab0a`.
+**KB & Memory work** — DONE (2026-12-10). `/api/kb/lint`, git versioning of ~/kb (baseline `116ca37`), thought→article promote, deck-managed memory store (`/memory/*`), agent-side RAG hook (user-level `~/.omp/agent/hooks/pre/rag.js`), and `/roadmap` cockpit route. Committed: memory manager (`62ced8e`), lint + promote (`2632504`), roadmap visibility (`19a497a`), docs + AGENTS.md (`5015028`).
 
-Execute the workspace-UI plan: `docs/plans/workspaces/00-spec.md` + W0–W9.md (W0 recon notes: `docs/plans/workspaces-notes.md`; `.omp/agents/workspace-impl.md` + `workspace-verify.md` now tracked-visible (un-ignored under `.omp/agents/`); plan tree untracked at `docs/plans/workspaces/` + duplicate at `omp-deck-workspaces-plan/`). Do not re-implement W0–W9; the work is delivery + verification.
+**In flight (2 worktrees, unmerged, unpushed):**
+- `.wt/livetail-fixes` @ `f66e585` — settings workspace-modal fixes (`joinPosixPath` + workspace-modal fixes, recovered WIP)
+- `.wt/memory-promote-fix` @ `4304d2d` — `fix(memory)`: refuse KB destinations that escape the KB root (not yet in this roadmap)
 
-**Merge status:** PR #9 (workspace UI) — MERGED 2026-11-30 (`18dab0a`, squash, 19 commits, head `edb1409` before squash). Settings workspace-modal fixes (`chore/livetail-fixes` @ `f66e585`) remain unmerged (unpushed). PR #7 merged 2026-11-30 (`6799df8`) — server 204 pass / protocol 13 pass / tsc clean / root `bun test` 383 pass; CI run 46369134345 green. PR #8 merged 2026-11-30 (`f0e0ac5`) — worktree picker + primary-checkout guard.
+**Decision points:** (1) push the 4 unpushed KB/Memory commits (owner call — no push authorized); (2) integrate `origin/main` (`0c0ca2d`, PR #22) — strict-mode main checkout allows fast-forward sync only, and `main` is diverged, so a rebase/merge needs owner approval; (3) decide on the 2 in-flight worktrees (merge / hold / park); (4) session-type indicator for non-resumed sessions (deferred — no honest derivation); (5) provider-auth verification.
 
-Followed by: item 1.4+ (whatever the human picks after workspace-UI).
+**Merge status (2026-11-30):** PR #9 (workspace UI) — MERGED (`18dab0a`, squash). PR #7 (dev-in-container hardening) — MERGED (`6799df8`). PR #8 (worktree picker + primary-checkout guard) — MERGED (`f0e0ac5`). PR #20 (guard fetch+merge allowlist) — MERGED (`ba596b6`). PR #21 (env-configurable dev dirs + launcher) — MERGED (`30ff995`). PR #22 (guard redirect-token fix) — MERGED (`0c0ca2d`). PR #19 (optional shared-password gate) — MERGED (`e294098`, closes #6).
+
+Followed by: item 1.4+ (whatever the human picks after KB & Memory work).
 
 —
 
@@ -122,28 +127,33 @@ No open issues. Their work focused on bug fixes:
 - Optimistic message display
 - Draft auto-save
 
-### Open Forge Items (2026-11-30 reconcile — not yet ticketed/linked)
-- **#6** (open issue: "LAN login validation for LAN-reachable omp-deck" — enhancement, Backlog, no assignees) — no roadmap row; needs a decision (ticket or reject). Not a dependency of item 1.3.
-- **PR #3** (open: "chore: local model defaults via OpenAI-compatible gateway" — `chore/local-model-defaults` → `main`, 4 files +14/−6, split out of `feat/external-session-livetail`, mergeable_state dirty, draft=false) — no roadmap row; not a dependency of 1.3; only coupling = pins defaults to `llama.cpp/inkling-2-mini`, consistent with repo agent files.
-- **PR #8** (merged 2026-11-30: "worktree picker + primary-checkout guard" — `35f57b1` → `f0e0ac5`, 1 commit, +330/−11) — now in `main`; surfaced in Current State above.
+### Open Forge Items (2026-12-10 reconcile — checked via `gh`, none open)
+- **#6** — CLOSED (2026-11-30): "LAN login validation for LAN-reachable omp-deck" — landed via PR #19 (`e294098`, optional shared-password gate). No roadmap row needed.
+- **PR #3** — MERGED (2026-11-30, `fb5dd78`): "chore: local model defaults via OpenAI-compatible gateway" — `chore/local-model-defaults` → `main`, 4 files +14/−6, pins defaults to `llama.cpp/inkling-2-mini`, consistent with repo agent files.
+- **PR #8** — MERGED (2026-11-30): "worktree picker + primary-checkout guard" — `35f57b1` → `f0e0ac5`, 1 commit, +330/−11.
+- **PR #20** — MERGED (2026-11-30, `ba596b6`): "chore(hooks): allow git fetch + merge --ff-only on main-checkout allowlist".
+- **PR #21** — MERGED (2026-11-30, `30ff995`): "feat(dev): env-configurable dev dirs + unified launcher, prod loopback default + auth gate".
+- **PR #22** — MERGED (2026-12-09, `0c0ca2d`): "fix(guard): tolerate output-redirect tokens in flag-sensitive allowlist rules" + CI caps (25-min timeout, macOS retry, bash shell for test step).
+- **PR #19** — MERGED (2026-11-30, `e294098`): "feat(auth): optional shared-password gate at the HTTP edge".
+- No open PRs (`gh pr list` → `[]`); no open issues (`gh issue list` → `[]`).
 
 ---
 
-## Planned Branches (ready to create)
+## Planned Work (reconciled 2026-12-10)
 
-### `feat/external-session-livetail`
-**Source:** mcbarlowe/omp-deck #1
-**What:** Fix live tailing for sessions owned by external omp processes.
-**Tasks:**
+### In flight — uncommitted WIP worktrees
+- `.wt/livetail-fixes` @ `f66e585` (`chore/livetail-fixes`, unpushed) — settings workspace-modal fixes: `joinPosixPath` propagation + workspace-modal fixes
+- `.wt/memory-promote-fix` @ `4304d2d` (`fix/memory-promote-fix`, unpushed) — `fix(memory)`: refuse KB destinations that escape the KB root
+
+### Shipped — `feat/external-session-livetail`
+**Source:** mcbarlowe/omp-deck #1 — merged 2026-11-30 (PR #9, `18dab0a`)
 - [x] Implement real-time JSONL tail for external sessions (commit `4f15a67`)
 - [x] Fix sidebar title display for resumed sessions (rawTitle fallback from file header, commit `4f15a67`)
 - [x] Fix row ordering (external sessions excluded from the live section, commit `4f15a67`)
-- [ ] Add session type indicator (local vs external) — badge exists in sidebar for resumed sessions; non-resumed indicator deferred (no honest file-content derivation)
+- [ ] Add session type indicator (local vs external) — badge exists in sidebar for resumed sessions; non-resumed indicator deferred (no honest file-content derivation) — STILL DEFERRED
 
-### `feat/merge-marceloj-fixes`
-**Source:** marcelojmontanez/omp-deck
-**What:** Backport useful bug fixes.
-**Tasks:**
+### Pending — marcelojmontanez backports (`feat/merge-marceloj-fixes`)
+**Source:** marcelojmontanez/omp-deck — mostly absorbed in v0.6.1, remainder still open
 - [ ] RPC connection recovery fix (wait for recovered connection before asserting)
 - [ ] UI: keep steering previews visible until native echo
 - [ ] UI: retain queued message confirmations above working status
@@ -154,25 +164,27 @@ No open issues. Their work focused on bug fixes:
 - [x] Drafts: auto-save with configuration opt-out — c33a947 (use-draft-autosave hook + per-session draft store; opt-out flag not confirmed in this evidence)
 - [x] Drafts: persist opt-in drafts on owning machine — c33a947 (per-session draft store; migration script)
 
-### `feat/provider-auth-improvements`
-**Source:** Shreyans13 v0.6.0
-**What:** OAuth provider picker improvements already in v0.6.1. Verify working and extend.
-**Tasks:**
+### Pending — provider-auth improvements (`feat/provider-auth-improvements`)
+**Source:** Shreyans13 v0.6.0 — OAuth picker improvements already in v0.6.1; verify working and extend
 - [ ] Verify subscription badge accuracy
 - [ ] Test 401-recovery notification flow
 - [ ] Consider adding more provider badges
 - [ ] Fix placeholder API key detection edge cases
 
+### Queued — verification
+- [ ] Provider-auth verification (401-recovery flow, subscription badge accuracy)
+- [ ] Session-type indicator for non-resumed sessions (no honest derivation — deferred)
+
 ---
 
-## Our Intentions (from 2026-11-23 session)
+## Our Intentions (from 2026-11-23 session, reconciled 2026-12-10)
 
 ### Immediate
 1. **Fix the skills 401 error** — Already fixed in v0.6.1 (the Shreyans13 fork doesn't have the prelude.js bundler issue that mmnavarr's v0.5.0 had). Verify it stays fixed across SDK updates.
 2. **Establish this fork as our primary** — Replace the old mmnavarr/omp-deck instance.
 
 ### Short-term (next 1-2 weeks)
-3. **Implement external-session live tails** — This is the #1 missing feature that would make omp-deck the clear winner over ompweb and omp-companion.
+3. **Implement external-session live tails** — ✅ DONE 2026-11-30, PR #9 (`18dab0a`). #1 missing feature shipped (real-time JSONL tail for external sessions); session-type indicator still deferred (no honest derivation).
 4. **Backport marcelojmontanez's bug fixes** — Small, well-tested changes that improve stability.
 5. **Add firewall rules** — Port 8788 and 5173 are already open.
 
@@ -180,7 +192,7 @@ No open issues. Their work focused on bug fixes:
 6. **Telegram bridge hardening** — The Telegram bridge exists but needs testing and possibly fixes.
 7. **Cron routines reliability** — The routines runner exists; needs stress testing.
 8. **Kanban board polish** — Follow up on mcbarlowe's `kanban-polish-pr-plan.md` proposal.
-9. **Knowledge base cockpit** — Build on mcbarlowe's `kb-cockpit.md` proposal.
+9. **Knowledge base cockpit** — ✅ DONE 2026-12-10. KB lint/validation (`/api/kb/lint`), deck-managed memory store (`/memory/*`), agent-side RAG hook (user-level `~/.omp/agent/hooks/pre/rag.js`), `/roadmap` cockpit route. LoRA/QMD deferred (trigger-gated; see Knowledge Base & Memory section above).
 
 ### Long-term
 10. **NPM publish** — Shreyans13 unpublished from npm; we should publish our fork.
@@ -209,9 +221,11 @@ No open issues. Their work focused on bug fixes:
 
 ---
 
-## Maintenance Plan
+## Maintenance Plan (2026-12-10)
 
-- **Sync upstream monthly:** `git fetch upstream && git merge upstream/main`
+- **Sync upstream monthly:** `git fetch upstream && git merge upstream/main` — as of 2026-12-10, `upstream/main` (`c7d15c1`) is fully contained in `origin/main` (`0c0ca2d`, PR #22); nothing to sync yet. Main checkout is strict-mode: refs-only fetch + fast-forward only; any non-fast-forward merge/rebase needs owner approval.
+- **KB repo (`~/kb`):** daily lint via `/api/kb/lint` (warning-level), weekly `git add -A && git commit` of canonical-KB changes (thoughts/ subtree excluded by design).
+- **`~/kb/AGENTS.md` + `~/kb/README.md` hubs** — keep hub indexes pointing at real articles after each promote.
 - **Monitor Shreyans13:** They're an active dev (113 repos) — they may return to this project
 - **Monitor marcelojmontanez:** Real person, may want to contribute
 - **Monitor mcbarlowe:** Original author, may resume development
