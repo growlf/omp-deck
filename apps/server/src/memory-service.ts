@@ -381,16 +381,25 @@ export class MemoryService {
 		}
 
 		// Validate + resolve destination inside the KB root.
+		// normalizeRel rejects "..", backslash-escapes, and the empty result;
+		// the explicit leading-"/" check above rejects absolute paths; the
+		// boundary-safe check below rejects prefix-siblings (e.g. "../kb-evil").
 		const destRaw = dest.trim() || "memory";
 		if (destRaw.startsWith("/")) {
 			return { ok: false, reason: "invalid-path", detail: "dest must be relative to the KB root" };
 		}
+		const cleanDest = normalizeRel(destRaw);
+		if (!cleanDest) {
+			return { ok: false, reason: "invalid-path", detail: "dest must be a relative path inside the KB root" };
+		}
 		const kbRoot = resolveKbRoot();
-		const targetDir = path.resolve(kbRoot, destRaw);
-		if (!targetDir.startsWith(kbRoot)) {
+		const kbRootResolved = path.resolve(kbRoot);
+		const targetDir = path.resolve(kbRootResolved, cleanDest);
+		if (!targetDir.startsWith(kbRootResolved + path.sep)) {
 			return { ok: false, reason: "invalid-path", detail: "dest escapes the KB root" };
 		}
-		if (targetDir.startsWith(this.root)) {
+		const memoryRootResolved = path.resolve(this.root);
+		if (targetDir === memoryRootResolved || targetDir.startsWith(memoryRootResolved + path.sep)) {
 			return { ok: false, reason: "memory-dest", detail: "dest must not be inside the memory store" };
 		}
 		const slugRaw = slug || path.basename(cleanRel).replace(/\.md$/, "");

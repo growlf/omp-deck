@@ -138,4 +138,28 @@ describe("MemoryService", () => {
 		const result = await service.promote("facts/x.md", "nested-memory");
 		expect(result).toMatchObject({ ok: false, reason: "memory-dest" });
 	});
+
+	test("promote refuses destinations outside the KB root", async () => {
+		const service = new MemoryService({ root: memoryRoot });
+		await service.initialize();
+		await service.saveFile("facts/dark-mode.md", "---\nname: Dark mode\ntype: fact\ncreated: 2026-12-10\n---\nbody\n", "create");
+		// A sibling prefixed by the KB root name must not pass a raw startsWith —
+		// normalizeRel refuses any ".." dest regardless of the sibling name.
+		const escape = await service.promote("facts/dark-mode.md", "../kb-evil");
+		expect(escape).toMatchObject({ ok: false, reason: "invalid-path" });
+		const absolute = await service.promote("facts/dark-mode.md", "/etc");
+		expect(absolute).toMatchObject({ ok: false, reason: "invalid-path" });
+		const dot = await service.promote("facts/dark-mode.md", ".");
+		expect(dot).toMatchObject({ ok: false, reason: "invalid-path" });
+	});
+
+	test("promote writes into a nested destination inside the KB root", async () => {
+		const service = new MemoryService({ root: memoryRoot });
+		await service.initialize();
+		await service.saveFile("facts/dark-mode.md", "---\nname: Dark mode\ntype: fact\ncreated: 2026-12-10\n---\nbody\n", "create");
+		const result = await service.promote("facts/dark-mode.md", "sub/deep");
+		expect(result.ok).toBe(true);
+		expect(result.promotedPath).toBe("sub/deep/dark-mode.md");
+		expect(readFileSync(path.join(kbRoot, "sub", "deep", "dark-mode.md"), "utf8")).toContain("promoted-from: memory/facts/dark-mode.md");
+	});
 });
