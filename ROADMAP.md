@@ -34,10 +34,9 @@
   `/api/kb/search` with the current prompt, injects top-3 hits as a hidden message
   (display:false, attribution:"agent"). Best-effort (deck down → skip; short prompt →
   skip; score < 5 dropped), 2.5s timeout, 100-entry prompt cache, re-entry-safe.
-
-### In flight
-- **Roadmap visibility in the cockpit** — roadmap is a file for now; optional `/roadmap`
-  route or KB-linked knowledge doc.
+- **Roadmap visibility in the cockpit** — `/roadmap` route + read-only service + RoadmapView
+  + NavRail entry; file re-read per request (no watcher); missing file → `{ exists: false }`;
+  `OMP_DECK_ROADMAP_PATH` env override (prod: `/home/bun/Projects/omp-deck/ROADMAP.md`).
 
 Committed: memory manager (`62ced8e`), lint + promote (`2632504`),
 docs + project AGENTS.md (this file). The hook-only RAG hook lives outside the repo

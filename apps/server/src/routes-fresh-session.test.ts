@@ -20,6 +20,7 @@ import type { SkillsService } from "./skills-service.ts";
 import type { AgentsService } from "./agents-service.ts";
 import type { KbService } from "./kb-service.ts";
 import type { MemoryService } from "./memory-service.ts";
+import type { RoadmapService } from "./roadmap-service.ts";
 
 function makeConfig(): Config {
 	return {
@@ -91,6 +92,7 @@ function buildApp(bridge: AgentBridge) {
 		{} as AgentsService,
 		{} as KbService,
 		{} as MemoryService,
+		{} as RoadmapService,
 	);
 }
 

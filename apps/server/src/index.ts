@@ -39,6 +39,7 @@ import { AgentsService } from "./agents-service.ts";
 import { startSkillsWatcher } from "./skills-watcher.ts";
 import { KbService, resolveKbRoot } from "./kb-service.ts";
 import { MemoryService, resolveMemoryRoot } from "./memory-service.ts";
+import { RoadmapService, resolveRoadmapPath } from "./roadmap-service.ts";
 import { startKbWatcher } from "./kb-watcher.ts";
 import { startMemoryWatcher } from "./memory-watcher.ts";
 import { InternalUrlRouter } from "@oh-my-pi/pi-coding-agent/internal-urls";
@@ -128,6 +129,7 @@ async function main(): Promise<void> {
 	const agentsService = new AgentsService(config);
 	const kbService = new KbService({ root: resolveKbRoot() });
 	const memoryService = new MemoryService({ root: resolveMemoryRoot() });
+	const roadmapService = new RoadmapService({ absolutePath: resolveRoadmapPath() });
 	const router = buildRouter(
 		bridge,
 		config,
@@ -138,6 +140,7 @@ async function main(): Promise<void> {
 		agentsService,
 		kbService,
 		memoryService,
+		roadmapService,
 		{ restartServer: () => scheduleRestart(server) },
 	);
 	const skillsWatcherDispose = startSkillsWatcher(config);
