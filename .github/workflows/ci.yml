@@ -22,6 +22,10 @@ jobs:
   matrix:
     name: ${{ matrix.os }} · bun ${{ matrix.bun }}
     runs-on: ${{ matrix.os }}
+    # 25-minute cap on the whole job so a genuinely hung matrix job fails
+    # fast with a visible error instead of sitting silent until GitHub's
+    # own watchdog cancels it with zero logged steps.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -40,8 +44,29 @@ jobs:
       - name: typecheck (all workspaces)
         run: bun run typecheck
 
+      # macOS is GitHub's most capacity-fragile host: jobs with no runner
+      # assigned get platform-cancelled at ~15m with empty step lists — a
+      # known infra pattern, not a workflow race, and nothing inside the job
+      # can retry a runner that never acquired (no in-job step can cover
+      # that; the re-run-failed-job pattern is the operational answer).
+      # What IS retryable is a genuine in-job test failure: retry once on
+      # macOS (the documented flaky host) with a short backoff.
       - name: test (all workspaces)
-        run: bun test
+        run: |
+          if [ "${{ matrix.os }}" = "macos-latest" ]; then
+            attempt=1
+            until bun test; do
+              attempt=$((attempt+1))
+              if [ "$attempt" -gt 2 ]; then
+                echo "bun test failed after $((attempt-1)) attempts — failing the job"
+                exit 1
+              fi
+              echo "bun test failed (attempt $((attempt-1))) — retrying in 20s"
+              sleep 20
+            done
+          else
+            bun test
+          fi
 
       - name: web build
         run: bun --cwd apps/web run build
