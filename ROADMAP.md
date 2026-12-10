@@ -5,6 +5,67 @@
 
 ---
 
+## Knowledge Base & Memory (2026-12-10)
+
+> Scope: KB lint/git versioning/promote + memory manager + agent-side retrieval.
+> **Boundary (user, explicit):** no local LLM models on this machine. Frank
+> (`http://127.0.0.1:8787/v1`, external vLLM serving Inkling-2-Mini) serves chat
+> only — `/v1/embeddings` → 404. No embeddings, no local rerank, no local GGUF.
+> KB stays the curated llm-wiki; `thoughts/` stays ephemeral (never git-tracked);
+> memory is a separate flat-markdown store. Prod omp-deck is a GUI with all CLI
+> access (file read/edit/create/delete, config, sessions), never a read-only viewer.
+
+### Done
+- **KB lint** — `/api/kb/lint` + `KbView` LintPanel: unresolved links, frontmatter-error
+  (unparseable), frontmatter-warning (missing `type`/`created`), orphans.
+  Warning-level, not enforcement; thoughts/ subtree exempt. 6 tests green.
+- **Git versioning of ~/kb** — local-only repo, no remotes/pushes (private).
+  Baseline `116ca37` on local main; canonical tree clean (0 errors, 0 warnings after
+  fixing one broken frontmatter file + adding `type`/`created` to 4 hub files).
+  `.gitignore` excludes thoughts/, envs/ (external references), .omp/, `__pycache__`, .DS_Store.
+- **Thoughts → KB promote** — CLI (`thoughts/thoughts.py promote`) + web (KbView promote
+  button): atomic stub with frontmatter (`type: knowledge`, `created`, `promoted-from:`
+  back-link, `updated`), idempotent `-2` suffix on slug collision. 6 tests green.
+- **Memory manager** — deck-managed flat-markdown store: `facts/`, `sessions/`,
+  `preferences/`, generated `index.md` hub. Server: `/memory/*` routes + `memory-service` +
+  `memory-watcher` (live `memory_changed` broadcast); 9 tests green; web: MemoryView
+  per-dir tree + promote flow.
+- **Agent-side RAG (hook-only route)** — `~/.omp/agent/hooks/pre/rag.js`: queries
+  `/api/kb/search` with the current prompt, injects top-3 hits as a hidden message
+  (display:false, attribution:"agent"). Best-effort (deck down → skip; short prompt →
+  skip; score < 5 dropped), 2.5s timeout, 100-entry prompt cache, re-entry-safe.
+
+### In flight
+- **Roadmap visibility in the cockpit** — roadmap is a file for now; optional `/roadmap`
+  route or KB-linked knowledge doc.
+
+Committed: memory manager (`62ced8e`), lint + promote (`2632504`),
+docs + project AGENTS.md (this file). The hook-only RAG hook lives outside the repo
+(`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked.
+
+### Deferred (with trigger)
+- **QMD semantic search** — needs local embed + rerank models (~2 GB GGUF); off per
+  boundary. Lex-only `qmd search` buys nothing `/api/kb/search` doesn't already give
+  for a curated corpus. Revisit only if a remote embed endpoint or service comes up.
+- **agent-side QMD MCP server** — same local-model cost; also the MCP registration
+  path is unverified (github/gitlab are config-origin servers; `mcp.acpServers` is `[]`).
+  Verify the registration path first.
+- **LoRA** — trigger-gated: base migration settled → prompt-baseline gap proven
+  (~3–4 prompt iterations, measured) → ≥1,000 curated sessions or ~20,000 curated pairs
+  → cheap A/B on llama.cpp `--lora` vs pure-base, rollback tested. Billion-context
+  cache hygiene is the stronger lever today.
+- **Frontmatter enforcement** — warning-level now; consider a pre-commit hook or CI
+  check once the tree is stable.
+
+### Not doing (deliberately)
+- **Cockpit-native QMD** — 2 GB GGUF + index maintenance coupled into the deck.
+- **LanceDB / sqlite-vec** — two index systems for one curated corpus; `/api/kb/search`
+  is already a 3-pass full-text over ~/kb.
+- **Read-only viewer positioning** — prod is a GUI with all CLI access (see boundary).
+- **Cockpit delete/move/rename for KB** — read/edit surface only for now.
+
+---
+
 ## Current State (as of 2026-11-30)
 
 - **Version:** 0.6.1 (from Shreyans13 fork)
