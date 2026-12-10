@@ -8,6 +8,7 @@ import { InboxView } from "./views/InboxView";
 import { MarketplaceView } from "./views/MarketplaceView";
 import { KbView } from "./views/KbView";
 import { MemoryView } from "./views/MemoryView";
+import { RoadmapView } from "./views/RoadmapView";
 import { CapabilitiesView } from "./views/CapabilitiesView";
 import { Navigate } from "react-router-dom";
 import { SettingsView } from "./views/SettingsView";
@@ -63,6 +64,7 @@ const router = createBrowserRouter([
 			{ path: "/skills", element: <Navigate to="/capabilities" replace /> },
 			{ path: "/kb", element: <KbView /> },
 			{ path: "/memory", element: <MemoryView /> },
+			{ path: "/roadmap", element: <RoadmapView /> },
 			{ path: "/integrations", element: <IntegrationsView /> },
 			{ path: "/settings", element: <SettingsView /> },
 			{ path: "/onboarding", element: <OnboardingView /> },

@@ -371,12 +371,15 @@ function isAllowedReadOnlyCommand(head, tokens) {
 // git subcommands allowed read-only in strict mode. `branch`, `tag` and `config`
 // have flag-sensitive rules; everything else listed is output-only to stdout.
 function isAllowedGitCommand(action, nested, tokens) {
+  // Output-redirect tokens (e.g. `2>&1`) are fd-duplications, not flags or
+  // positional arguments — drop them before the flag-sensitive rules scan.
+  const eff = tokens.filter((t) => !t.includes(">"));
   if (action === "worktree") return nested === "list" || nested === "add";
   if (action === "stash") return nested === "list";
   if (action === "branch") {
     // bare `git branch` / `--list` / `--show-current` etc: no mutating flags,
     // no positional args (positional args would create or move a branch).
-    for (const t of tokens) {
+    for (const t of eff) {
       if (t === "-c" || t === "--copy" || t === "-d" || t === "-D" || t.startsWith("--delete") ||
           t === "-f" || t === "--force" || t === "-m" || t === "-M" || t.startsWith("--move") ||
           t === "-r" || t === "-u" || t === "--unset-upstream" || t.startsWith("--create")) return false;
@@ -386,7 +389,7 @@ function isAllowedGitCommand(action, nested, tokens) {
   }
   if (action === "tag") {
     // bare `git tag` / `--list`: no mutating flags, no positional args.
-    for (const t of tokens) {
+    for (const t of eff) {
       if (t === "-a" || t === "-m" || t === "-d" || t === "-f" || t.startsWith("--delete") ||
           t.startsWith("--message") || t.startsWith("--force") || t.startsWith("--create") ||
           t.startsWith("--annotate")) return false;
@@ -399,13 +402,13 @@ function isAllowedGitCommand(action, nested, tokens) {
     const read = ["--list", "--get", "--get-all", "--get-regexp"];
     const mutators = ["--set", "--unset", "--unset-all", "--add", "--replace-all",
       "--rename-section", "--remove-section", "--unset-config", "--edit"];
-    for (const t of tokens) {
+    for (const t of eff) {
       if (mutators.some((m) => t === m || t.startsWith(m + "="))) return false;
     }
-    return tokens.some((t) => read.includes(t));
+    return eff.some((t) => read.includes(t));
   }
   if (action === "diff") {
-    for (const t of tokens) {
+    for (const t of eff) {
       if (t === "-o" || t === "-O" || t.startsWith("--output")) return false;
     }
     return true;
@@ -414,13 +417,13 @@ function isAllowedGitCommand(action, nested, tokens) {
   if (action === "merge") {
     // Fast-forward syncs only: `git merge --ff-only <refspec>` into the main
     // checkout — never a merge with mutating flags or extra refspecs.
-    for (const t of tokens) {
+    for (const t of eff) {
       if (t === "--ff-only" || t === "-q" || t === "--quiet" || t === "--no-edit" ||
           t === "--no-log" || t === "--stat" || t === "--no-stat" || t === "--verbose") continue;
       if (t.startsWith("-")) return false; // unknown flag → fail closed
     }
-    const positionals = tokens.filter((t) => !t.startsWith("-"));
-    return tokens.includes("--ff-only") && positionals.length === 1;
+    const positionals = eff.filter((t) => !t.startsWith("-"));
+    return eff.includes("--ff-only") && positionals.length === 1;
   }
   if (action === "status" || action === "log" || action === "show" || action === "rev-parse" ||
       action === "describe" || action === "ls-files" || action === "blame" || action === "grep" ||

@@ -2056,3 +2056,22 @@ export interface MemoryPromoteResponse {
 		| "unknown";
 	detail?: string;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Roadmap (read-only view of the repo-root ROADMAP.md)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface RoadmapResponse {
+	/** Absolute path of the roadmap file. */
+	absolutePath: string;
+	/** True when the file exists and is readable. */
+	exists: boolean;
+	/** Human title — first `# heading` in the file, else "Roadmap". */
+	title: string;
+	/** Body with a leading frontmatter block stripped. */
+	body: string;
+	/** Full file content, frontmatter included. */
+	rawContent: string;
+	/** ISO timestamp of last edit; omitted if unknown. */
+	mtime?: string;
+}

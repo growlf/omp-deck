@@ -29,6 +29,7 @@ import type { SkillsService } from "./skills-service.ts";
 import type { AgentsService } from "./agents-service.ts";
 import type { KbService } from "./kb-service.ts";
 import type { MemoryService } from "./memory-service.ts";
+import type { RoadmapService } from "./roadmap-service.ts";
 
 let workdir: string | null = null;
 
@@ -177,6 +178,7 @@ describe("draft route wiring", () => {
 			{} as AgentsService,
 			{} as KbService,
 			{} as MemoryService,
+		{} as RoadmapService,
 		);
 	}
 

@@ -40,6 +40,8 @@ services:
       # Knowledge-base root resolved by the server (defaults to ~/kb →
       # /home/bun/kb in-container).
       OMP_DECK_KB_ROOT: "/home/bun/kb"
+      # Read-only roadmap file — repo-root ROADMAP.md, mounted read-only via Projects.
+      OMP_DECK_ROADMAP_PATH: "/home/bun/Projects/omp-deck/ROADMAP.md"
       OMP_DECK_DATA_DIR: "/data/omp-deck"
       OMP_DECK_DB_PATH: "/data/omp-deck/deck.db"
       NODE_ENV: "production"

@@ -38,6 +38,7 @@ import { buildSkillsRouter } from "./routes-skills.ts";
 import { buildAgentsRouter } from "./routes-agents.ts";
 import { buildKbRouter } from "./routes-kb.ts";
 import { buildMemoryRouter } from "./routes-memory.ts";
+import { buildRoadmapRouter } from "./routes-roadmap.ts";
 import { buildUploadsRouter } from "./routes-uploads.ts";
 import { buildOrientationRouter } from "./routes-orientation.ts";
 import { buildAuthOAuthRouter } from "./routes-auth-oauth.ts";
@@ -50,6 +51,7 @@ import type { SkillsService } from "./skills-service.ts";
 import type { AgentsService } from "./agents-service.ts";
 import type { KbService } from "./kb-service.ts";
 import type { MemoryService } from "./memory-service.ts";
+import type { RoadmapService } from "./roadmap-service.ts";
 import {
 	clearDraft,
 	DraftConflictError,
@@ -94,6 +96,7 @@ export function buildRouter(
 	agents: AgentsService,
 	kb: KbService,
 	memory: MemoryService,
+	roadmap: RoadmapService,
 	opts: { restartServer?: () => RestartServerResponse } = {},
 ): Hono {
 	const app = new Hono();
@@ -443,6 +446,7 @@ export function buildRouter(
 	app.route("/", buildAgentsRouter(agents));
 	app.route("/", buildKbRouter(kb));
 	app.route("/", buildMemoryRouter(memory));
+	app.route("/", buildRoadmapRouter(roadmap));
 	app.route("/auth/oauth", buildAuthOAuthRouter());
 	app.route("/onboarding", buildOnboardingRouter());
 	app.route("/config-check", buildConfigCheckRouter(config));
