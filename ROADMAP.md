@@ -36,7 +36,7 @@
   skip; score < 5 dropped), 2.5s timeout, 100-entry prompt cache, re-entry-safe.
 - **Roadmap visibility in the cockpit** — `/roadmap` route + read-only service + RoadmapView
   + NavRail entry; file re-read per request (no watcher); missing file → `{ exists: false }`;
-  `OMP_DECK_ROADMAP_PATH` env override (prod: `/home/bun/Projects/omp-deck/ROADMAP.md`).
+  `OMP_DECK_ROADMAP_PATH` env override (prod: `$HOME/Projects/omp-deck/ROADMAP.md` inside the home mount).
 
 Committed: memory manager (`62ced8e`), lint + promote (`2632504`), roadmap visibility
 (`19a497a`), docs + project AGENTS.md (`5015028`). The hook-only RAG hook lives outside

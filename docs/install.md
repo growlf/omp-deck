@@ -56,14 +56,12 @@ In the dev container, the deck writes its SQLite database (`deck.dev.db`),
 env file, and bridge state under `./.deck-dev/data/` — dev-owned, never
 prod's live data — plus the agent's `agent.db` + its WAL/SHM under
 `./.deck-dev/agent/` (seeded once by the launcher, never re-seeded).
-In prod (the default compose file), state lives under `./data/`
-(override via `OMP_DECK_DATA`); key host bind-mounts are the KB (`./kb`),
-`./skills`, the piecewise `./agent/{agents,commands,sessions,blobs}`,
-`./agent/{agent.db,agent.db-shm,agent.db-wal,models.yml,config.yml,omp-native.js}`,
-`./plugins` (+`marketplaces.json`), the workspace (`./workspace`), and the writable
-`./Projects`, `./Documents`, `./Downloads`, `./Pictures` — override the host paths via the compose-level vars
-(see [configuration.md](./configuration.md) — note `./workspace` is `OMP_DECK_WORKSPACE`
-and `./Projects` is `OMP_DECK_PROJECTS_BASE_DIR`, not `OMP_DECK_*_HOST` vars).
+In prod (the default compose file), state lives under the owner's home
+(`$HOME`, override via `OMP_DECK_HOST_HOME`) — the whole home is bind-mounted
+read-write at the same path (agent config, sessions, skills, projects,
+documents, the kb, plugins, marketplaces) — plus the managed state dir
+(`./data/`, override via `OMP_DECK_DATA`) for `deck.db` + the managed `.env`.
+See [configuration.md](./configuration.md) for the full list.
 
 ---
 
@@ -142,8 +140,8 @@ If any of those fail, see [troubleshooting](#troubleshooting) below.
 
 ## Where state lives
 
-- **omp session/auth data**: the SDK's agent dir — `~/.omp/agent/` in the container (prod and dev), or `PI_CODING_AGENT_DIR`; **ephemeral per container recreation**. The host-side bind-mounts carry the deck's managed dirs only — `./agent/{agents,commands,sessions,blobs}` plus `./agent/{agent.db,models.yml,config.yml,omp-native.js}`; skills live in `./skills` (not `./agent/`). In prod the piecewise dirs (`./agent/{agents,commands,sessions,blobs}`) and `./agent/agent.db` (+ its shm/wal) are live read-write mounts; `./agent/{models.yml,config.yml,omp-native.js}` are read-only. In dev only `./agent/{agents,commands}` (read-only) and the RO `./agent/{models.yml,config.yml,omp-native.js}` are bind-mounted, and the SDK's `~/.omp/agent/agent.db` + WAL/SHM live dev-owned under `./.deck-dev/agent/` (seeded once by the launcher). npm flow (global install) keeps `~/.omp/agent/` — nothing else.
-- **Knowledge base**: `./kb/` (prod, override `OMP_DECK_KB_HOST`) bind-mounted at the container's KB root `/home/bun/kb`; the dev stack mounts the same real `./kb/` READ-ONLY (the deck can't write into it). The `/kb` view and the agent read the same markdown (agent keeps its prod-side write access via the prod bind-mount).
+- **omp session/auth data**: the SDK's agent dir — `~/.omp/agent/` in the container (prod and dev), or `PI_CODING_AGENT_DIR`. In prod the owner's home is bind-mounted RW, so the whole `~/.omp/agent/` (agent.db + WAL/SHM, sessions, blobs, models.yml, config.yml, skills, plugins) is live and persistent — restarting the container does not lose auth. In dev only `./agent/{agents,commands}` (read-only), the RO `./agent/{models.yml,config.yml,omp-native.js}`, and the dev-owned `./.deck-dev/agent/` are bind-mounted, and the SDK's `~/.omp/agent/agent.db` + WAL/SHM stay dev-owned.
+- **Knowledge base**: `$HOME/kb/` (prod, inside the home mount — there is no separate KB var); the dev stack mounts the same real `./kb/` READ-ONLY (the deck can't write into it). The `/kb` view and the agent read the same markdown.
 - **Deck kanban + routines + inbox**: prod `./data/deck.db` (override `OMP_DECK_DATA` / `OMP_DECK_DB_PATH`); dev `./.deck-dev/data/deck.dev.db` (`OMP_DECK_DB_PATH` / `OMP_DECK_DATA_DIR` in `docker-compose.dev.yml`).
 - **Deck-managed env file + audit log**: `<dataDir>/.env` and `<dataDir>/env-audit.log` — `<dataDir>` is `./data` in prod and `./.deck-dev/data` in dev (see [configuration.md](./configuration.md) for `dataDir` resolution rules).
 - **Telegram bridge mapping DB**: `<dataDir>/telegram-bridge.db` (only created

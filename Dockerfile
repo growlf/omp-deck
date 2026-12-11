@@ -9,11 +9,12 @@
 # Build:
 #   docker build -t omp-deck .
 #
-# Run (loopback, expose via Tailscale / SSH tunnel on host):
+# Run (loopback, expose via Tailscale / SSH tunnel on host). The owner's
+# $HOME is the ONE RW mount — mounted at the same path, so the deck sees the
+# CLI's world exactly as-is (agent config, session, projects, documents, kb):
 #   docker run --rm -p 127.0.0.1:8788:8788 -p 127.0.0.1:5173:5173 \
-#     -v /path/to/kb:/home/bun/kb \
+#     -v /path/to/home:/path/to/home \
 #     -v /path/to/data:/data/omp-deck \
-#     -v /path/to/workspace:/workspace \
 #     omp-deck
 
 # `oven/bun:<ver>` is the Debian-slim variant (glibc). We avoid `-alpine`
@@ -52,10 +53,11 @@ ENV OMP_DECK_WEB_DIST="" \
     OMP_DECK_HOST=0.0.0.0 \
     OMP_DECK_PORT=8788 \
     OMP_DECK_WEB_PORT=5173 \
-    OMP_DECK_KB_ROOT=/home/bun/kb \
     NODE_ENV=production
 
-# Upgrade note (existing boxes): the image now runs as uid 1000 (non-root).
+# Upgrade note (existing boxes): the image runs as uid 1000 (non-root). The
+# home is now a single read-write bind at the same path — a pre-existing
+# image baked with the old /home/bun layout should be rebuilt.
 # A pre-existing volume/bind-mount created under the previous rootless image
 # may be owned by root and will fail with EACCES. Re-initialize it once
 # before the first start of this image, e.g.:
@@ -72,19 +74,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /data/omp-deck \
-    && chown -R 1000:1000 /data/omp-deck \
-    && mkdir -p /home/bun/.omp/agent \
-    && chown -R 1000:1000 /home/bun/.omp
-# The marketplace registry on the host carries ABSOLUTE paths in its
-# catalogPath/installPath fields and the SDK reads them verbatim. Bind the
-# plugins dir at the SDK-resolved path (/home/bun/.omp/plugins — compose) and
-# make the host absolute path resolve inside the container via this symlink,
-# so the catalog loads. HOST_HOME becomes a build arg (baked into the
-# image layer — rebuild if the host path changes); the default matches the
-# container's own home for a uid-1000 image.
-ARG HOST_HOME=/home/bun
-RUN mkdir -p "${HOST_HOME}/.omp" \
-    && ln -s /home/bun/.omp/plugins "${HOST_HOME}/.omp/plugins"
+    && chown -R 1000:1000 /data/omp-deck
 USER 1000:1000
 
 WORKDIR /app

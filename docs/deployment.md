@@ -135,20 +135,9 @@ A `Dockerfile` and `docker-compose.yml` ship in the repo root. The image builds 
 docker build -t omp-deck .
 docker run -d --name omp-deck \
   --network host \
-  -v ./kb:/home/bun/kb \
+  -v $HOME:$HOME \
   -v ./data:/data/omp-deck \
-  -v ./skills:/home/bun/.omp/agent/skills \
-  -v ./agent/agents:/home/bun/.omp/agent/agents \
-  -v ./agent/commands:/home/bun/.omp/agent/commands \
-  -v ./agent/sessions:/home/bun/.omp/agent/sessions \
-  -v ./agent/blobs:/home/bun/.omp/agent/blobs \
-  -v ./agent/agent.db:/home/bun/.omp/agent/agent.db \
-  -v ./agent/agent.db-shm:/home/bun/.omp/agent/agent.db-shm \
-  -v ./agent/agent.db-wal:/home/bun/.omp/agent/agent.db-wal \
-  -v ./agent/models.yml:/home/bun/.omp/agent/models.yml:ro \
-  -v ./agent/config.yml:/home/bun/.omp/agent/config.yml:ro \
-  -v ./workspace:/workspace \
-  -v ./Projects:/home/bun/Projects:ro \
+  -v ./apps/web/ssl:/app/apps/web/ssl:ro \
   -e OMP_DECK_HOST=127.0.0.1 \
   -e OMP_DECK_PORT=8788 \
   -e OMP_DECK_AUTH_PASSWORD=<pick-a-strong-password> \
@@ -157,22 +146,28 @@ docker run -d --name omp-deck \
   omp-deck
 ```
 
+The image runs as uid:gid 1000 — the owner's own identity — so the home mount
+lands at the same path inside and out (`-v $HOME:$HOME`). No supplemental
+users, no sudo. Only two other mounts: the managed state dir (`./data` →
+`/data/omp-deck`, RW — SQLite + the managed `.env` with the auth password
+and provider keys) and the SSL cert dir (read-only).
+
 Compose:
 
 ```sh
 docker compose up -d --build
 ```
 
-The compose file runs host networking (no `ports:` section) and bind-mounts `./kb`, `./data`, `./workspace`, `./skills`, `./agent/{agents,commands,sessions,blobs,skills}`, `./Projects` (read-write), `./Documents`/`./Downloads`/`./Pictures` (read-write) — never named volumes. Override the host paths via `.env` (gitignored; see `.env.example` — compose-level vars such as `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_PROJECTS_BASE_DIR` / `OMP_DECK_WORKSPACE`). Sit Tailscale on top of the host port — same recipe as above.
+The compose file runs host networking (no `ports:` section) and bind-mounts the owner's home (RW at the same path — the deck is a web-reflection of the CLI: agent config, sessions, skills, projects, documents, the kb — everything the CLI can see), `./data` (managed state) and `./apps/web/ssl` (read-only) — never named volumes, never a piecewise list. Override the host paths via `.env` (gitignored; see `.env.example` — compose-level vars such as `OMP_DECK_HOST_HOME` / `OMP_DECK_DATA` / `OMP_DECK_SSL_DIR_HOST`). Sit Tailscale on top of the host port — same recipe as above.
 
-**Auth state**: the host-side bind-mounts under `./agent/` (`agents`, `commands`, `sessions`, `blobs`, `skills`) carry the deck's managed dirs only. The SDK resolves its own dir (`~/.omp/agent` in the container, or `PI_CODING_AGENT_DIR`) and that path is **persistent via the piecewise bind-mounts** (`sessions` + `blobs` + `agent.db` + WAL/shm) — restarting the container does NOT re-prompt for auth. The deck re-reads those mounts live in prod.
+**Auth state**: the owner's home is bind-mounted and RW, so the SDK resolves its own dir (`~/.omp/agent` in the container, or `PI_CODING_AGENT_DIR`) against the persistent host tree — `sessions`, `blobs`, `agent.db` + WAL/shm and the rest survive restarts untouched. The deck re-reads the home live in prod.
 
 ## Production knobs worth setting
 
 ```sh
 OMP_DECK_DB_PATH=/var/lib/omp-deck/deck.db    # outside the container fs
 OMP_DECK_DATA_DIR=/var/lib/omp-deck           # managed .env + audit + bridge db
-OMP_DECK_DEFAULT_CWD=/workspace               # mount your code here
+OMP_DECK_DEFAULT_CWD=$HOME/Projects           # your code lives under the home
 LOG_LEVEL=warn                                # quieter in steady state
 ```
 

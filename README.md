@@ -44,7 +44,7 @@ omp-deck is the cockpit that holds all of that. The chat surface stays at parity
 
 **An inbox you can dump into.** Scratch ideas, bug reports, decisions to revisit. One-click promote to task when the dust settles. No mental context-switch from current work.
 
-**A knowledge base over your own markdown.** Point `/kb` at the markdown wiki you already keep — the prod compose stack bind-mounts `./kb` into the container by default (set `OMP_DECK_KB_HOST` to override); the dev stack mounts the same real `./kb` READ-ONLY (set `OMP_DECK_KB_HOST` to override). The deck and the agent read/write the same markdown. Tree, viewer, editor, Obsidian-style force-directed graph, full-text search, `[[wikilink]]` resolution + create-on-click. Long-term memory that's plaintext-portable and outlives any agent session.
+**A knowledge base over your own markdown.** Point `/kb` at the markdown wiki you already keep — in prod the KB lives at `$HOME/kb` (a directory under the owner's home, inside the home mount — the same tree the CLI reads); the dev stack mounts the same real `./kb` READ-ONLY (set the dev-side mount to override). The deck and the agent read/write the same markdown. Tree, viewer, editor, Obsidian-style force-directed graph, full-text search, `[[wikilink]]` resolution + create-on-click. Long-term memory that's plaintext-portable and outlives any agent session.
 
 **Routines.** Multi-step pipelines on a cron, webhook, manual, or event trigger — author them visually on a node canvas, or in YAML if you're that kind of person. Ships with a `daily-briefing` template that wakes up, reads your kanban + inbox, and writes you a one-card morning summary back to the inbox. Build your own from there.
 
@@ -92,35 +92,23 @@ cd omp-deck
 docker compose up -d --build
 ```
 
-Open <http://127.0.0.1:5173> — web (Vite) on `5173`, API server on `8788` (both served on the host via host networking — **no ports published**). Prod binds `127.0.0.1` by default — set `OMP_DECK_HOST=0.0.0.0` to expose it beyond loopback, and set `OMP_DECK_AUTH_PASSWORD` at the same time (or front it with a proxy/SSH tunnel that enforces auth). The optional gate serves a sign-in page at `/login` and rate-limits failed logins; the server logs a loud warning when it is unprotected. Defaults:
-the whole `~/.omp/agent` dir is mounted **read-only** at `~/.omp/agent` — the
-full SDK surface (hooks, extensions, `AGENTS.md`, `models.yml`, `config.yml`,
-`omp-web/`, runtime caches) is visible to the container but never written to.
-Explicit read-write overlays mount a handful of real subdirectories over that
-base: `./skills` (your skills library), `./agent/{agents,commands,sessions,blobs}`
-(the SDK's session/agent dirs), `./agent/agent.db` (+ `-shm`/`-wal` sidecars —
-your provider credentials), `./plugins` (installed plugins — RW so the deck
-can add/remove), `./plugins/marketplaces.json`, `./kb` (markdown root),
-`./data` (SQLite + managed state — the container's `/data/omp-deck/.env` is
-the deck's managed state), `./workspace` (agent working dir). `./Projects` +
-`./Documents`/`./Downloads`/`./Pictures` are mapped read-write (the agent edits
-them; the workspace picker still browses them to pin individual projects). `./apps/web/ssl` is mapped read-only
-(TLS certs). Copy
-`.env.example` to `.env` (gitignored; `.env.example` is committed) to
-override the host bind-mounts (`OMP_DECK_AGENT_DIR_HOST`, `OMP_DECK_KB_HOST`,
-`OMP_DECK_DATA`, `OMP_DECK_PROJECTS_BASE_DIR`, `OMP_DECK_WORKSPACE`,
-`OMP_DECK_SKILLS_HOST`, `OMP_DECK_AGENTS_HOST`, `OMP_DECK_COMMANDS_HOST`,
-`OMP_DECK_SESSIONS_HOST`, `OMP_DECK_BLOBS_HOST`, `OMP_DECK_AGENT_DB_HOST`,
-`OMP_DECK_MODELS_YML_HOST`, `OMP_DECK_CONFIG_YML_HOST`,
-`OMP_DECK_EXTENSION_HOST`/`OMP_DECK_EXTENSION_CONTAINER_PATH`,
-`OMP_DECK_PLUGINS_HOST`, `OMP_DECK_MARKETPLACES_HOST`,
-`OMP_DECK_SSL_DIR_HOST`, `OMP_DECK_DOCS_HOST`, `OMP_DECK_DOWNLOADS_HOST`,
-`OMP_DECK_PICTURES_HOST`) and the provider keys.
+Open <http://127.0.0.1:5173> — web (Vite) on `5173`, API server on `8788` (both served on the host via host networking — **no ports published**). Prod binds `127.0.0.1` by default — set `OMP_DECK_HOST=0.0.0.0` to expose it beyond loopback, and set `OMP_DECK_AUTH_PASSWORD` at the same time (or front it with a proxy/SSH tunnel that enforces auth). The optional gate serves a sign-in page at `/login` and rate-limits failed logins; the server logs a loud warning when it is unprotected. Defaults: the owner's `$HOME` is mounted **read-write at the same path**
+inside the container — the deck is a web-reflection of the CLI: it can read
+and edit everything the CLI can see (the whole `./agent` home under
+`~/.omp/agent` — hooks, extensions, `AGENTS.md`, `models.yml`, `config.yml`,
+`omp-web/`, sessions, blobs, skills, plugins, marketplaces, the kb, your
+projects, documents, downloads, pictures). The container runs as uid:gid
+1000 — the owner's own identity — no supplemental users, no sudo. The
+deck's managed state (`./data`, SQLite `deck.db` + the managed `.env` with the
+auth password and provider keys) stays OUT of the home — it bind-mounts at
+`/data/omp-deck`. `./apps/web/ssl` is mounted read-only (TLS certs). Copy
+`.env.example` to `.env` (gitignored; `.env.example` is committed) to set
+the host-level mounts (`OMP_DECK_HOST_HOME`, `OMP_DECK_SSL_DIR_HOST`,
+`OMP_DECK_DATA`) and the provider keys.
 Ports and log level are hardcoded in `docker-compose.yml` (`8788`/`5173`, `info`). The host binding is env-configurable via `OMP_DECK_HOST` (default `127.0.0.1` — loopback only) and is not published — host networking means the server binds directly to host interfaces.
-Prod config files are never auto-created — the whole-dir base (`./agent`) and
-`agent.db` (+ sidecars) must exist or the launcher fails loudly with the var
-to set; only managed state (`./data`, `./workspace`, `./.deck-dev/`, empty
-shm/wal sidecars) is auto-created at start.
+Prod config is never auto-created — the home and the agent dir must exist
+or the launcher fails loudly; only managed state (`./data`,
+`./.deck-dev/`) is auto-created at start.
 
 **Development** — the dev service runs **only in a docker stack**, never on
 the host bare. All development happens in a git worktree, never the primary
