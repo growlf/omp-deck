@@ -44,15 +44,16 @@ services:
       # Empty → the server serves no prebuilt bundle; Vite owns the web half.
       OMP_DECK_WEB_DIST: ""
       # The owner's home — the one RW mount. Everything the CLI can see lives
-      # under it, so everything the deck can see lives there too. Required —
-      # the compose fails loudly with a clear message if unset.
-      HOME: "${OMP_DECK_HOST_HOME:?Set OMP_DECK_HOST_HOME in .env — the owner's home dir (e.g. /home/netyeti). The container runs as uid:gid 1000, the owner's own identity, with the home mounted read-write at the same path.}"
+      # under it, so everything the deck can see lives there too. Required in
+      # prod — Start-OMP-Deck.sh fails loudly when it is unset; dev does not
+      # require it (the dev stack never mounts the owner's home).
+      HOME: "${OMP_DECK_HOST_HOME}"
       # Knowledge-base root resolved by the server (defaults to ~/kb →
       # $HOME/kb inside the container).
-      OMP_DECK_KB_ROOT: "${OMP_DECK_HOST_HOME:?Set OMP_DECK_HOST_HOME in .env}/kb"
+      OMP_DECK_KB_ROOT: "${OMP_DECK_HOST_HOME}/kb"
       # Roadmap file — repo-root ROADMAP.md, inside the Projects tree. Readable
       # via the home mount; absolute path resolves verbatim.
-      OMP_DECK_ROADMAP_PATH: "${OMP_DECK_HOST_HOME:?Set OMP_DECK_HOST_HOME in .env}/Projects/omp-deck/ROADMAP.md"
+      OMP_DECK_ROADMAP_PATH: "${OMP_DECK_HOST_HOME}/Projects/omp-deck/ROADMAP.md"
       OMP_DECK_DATA_DIR: "/data/omp-deck"
       OMP_DECK_DB_PATH: "/data/omp-deck/deck.db"
       NODE_ENV: "production"
@@ -75,8 +76,8 @@ services:
       # container runs as uid:gid 1000 (the owner's own identity) — no
       # supplemental users, no sudo.
       - type: bind
-        source: ${OMP_DECK_HOST_HOME:?Set OMP_DECK_HOST_HOME in .env}
-        target: ${OMP_DECK_HOST_HOME:?Set OMP_DECK_HOST_HOME in .env}
+        source: ${OMP_DECK_HOST_HOME}
+        target: ${OMP_DECK_HOST_HOME}
         bind:
           create_host_path: false
       # The deck's managed state (deck.db + the managed .env holding the auth
