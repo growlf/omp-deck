@@ -47,6 +47,12 @@ services:
       # the host's interfaces directly. 127.0.0.1 means only the host loopback
       # sees the dev stack; nothing is published beyond loopback.
       OMP_DECK_HOST: "${OMP_DECK_HOST:-127.0.0.1}"
+      # Dev has no home equivalent — the dev stack never mounts the owner's
+      # home (a RO source tree stays invisible to the container); resolve the
+      # CLI-side default from the working container path instead.
+      HOME: "/home/bun"
+      # Roadmap file — mounted read-only from the repo root (see volumes).
+      OMP_DECK_ROADMAP_PATH: "/app/ROADMAP.md"
       OMP_DECK_PORT: "8789"
       OMP_DECK_WEB_PORT: "5174"
       # Force plain HTTP: no ssl/ dir is read, the page is http://, and the
@@ -95,6 +101,14 @@ services:
       - type: bind
         source: ./packages
         target: /app/packages
+        bind: { create_host_path: false }
+      # Repo-root ROADMAP.md (read-only) — mirrors the prod mount shape
+      # (${HOST_HOME}/Projects/omp-deck/ROADMAP.md) without handing the dev
+      # stack the owner's home.
+      - type: bind
+        source: ./ROADMAP.md
+        target: /app/ROADMAP.md
+        read_only: true
         bind: { create_host_path: false }
       # ./apps is read-write; the ssl/ dir inside it is NOT read in dev
       # (OMP_DECK_DEV=1) — the dev Vite server serves plain HTTP.

@@ -103,6 +103,19 @@ export default defineConfig({
 				// machine) — the proxy can't verify it, so skip the check.
 				secure: false,
 			},
+			// The login form (GET/POST /login) and static upload files rendered
+			// by pasted markdown are served by the backend, not the SPA — without
+			// these proxies the dev cockpit serves the SPA fallback for both.
+			"/login": {
+				target: SERVER_URL,
+				changeOrigin: true,
+				secure: false,
+			},
+			"/uploads": {
+				target: SERVER_URL,
+				changeOrigin: true,
+				secure: false,
+			},
 		},
 	},
 	build: {

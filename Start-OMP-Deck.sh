@@ -7,22 +7,25 @@
 # OMP_DECK_DEV_* paths from .env). agent.db: dev-owned, seeded once from the
 # prod store on first boot (never re-seeded).
 #
-# Prod (`start prod`): whole-dir RO base for the agent config dir (.env-
-# resolved; default ./agent) + RW overlays for skills/agents/commands/
-# sessions/blobs/agent.db (+shm/wal), RW data/workspace/kb/plugins/
-# marketplaces, RO browse trees. Every mount source is env-configurable via
-# .env — see .env.example. Prod binds 127.0.0.1 by default (OMP_DECK_HOST in
-# .env overrides); set OMP_DECK_AUTH_PASSWORD to enable the shared-password
-# gate (/login), or front it with a proxy that enforces auth.
+# Prod (`start prod`): the owner's $HOME (.env-resolved via OMP_DECK_HOST_HOME)
+# mounted read-write at the same path — the deck is a web-reflection of the CLI.
+# Everything the CLI can see (agent config, sessions, skills, projects,
+# documents, kb, ...) is accessible. The container runs as uid:gid 1000 (the
+# owner's own identity) — no supplemental users, no sudo. Still managed:
+# the deck's own state (deck.db + the managed .env) lives in ./data and the
+# SSL cert dir is read-only. Host networking binds 127.0.0.1 by default
+# (OMP_DECK_HOST in .env overrides); set OMP_DECK_AUTH_PASSWORD to enable the
+# shared-password gate (/login), or front it with a proxy that enforces auth.
 #
 # The .env file (gitignored) is read for host-path resolution ONLY, never
 # executed. Compose reads the same .env itself. Missing files/dirs fail fast
 # with instructions — prod config files are never auto-created.
 #
 # Args: start | start prod | start dev | stop | status | logs | foreground | check
-#   start [dev|prod]  ensure dirs + touch empty sidecar files (zero-byte),
-#                     seed the dev agent.db once, then:
-#                     docker compose up -d --build
+#   start [dev|prod]  dev: ensure dirs + touch empty sidecar files (zero-byte)
+#                     + seed the dev agent.db once; prod: ensure the managed
+#                     state dir (the home mount is required, never auto-created)
+#                     then: docker compose up -d --build
 #   foreground        same as `start dev`, foreground (Ctrl+C to stop)
 #   stop              docker compose down
 #   status            container status
@@ -143,28 +146,29 @@ touch_sidecars() { # db_path
   done
 }
 
-# ── .env-resolved mount sources ────────────────────────────────────────────
-# Defaults mirror the compose files exactly; keep them in sync.
-agent_dir="$(env_var OMP_DECK_AGENT_DIR_HOST ./agent)"
+# ── .env-resolved sources ──────────────────────────────────────────────────
+# Prod: the owner's home (OMP_DECK_HOST_HOME — required) is the one RW mount;
+# everything under it (agent dir, kb, projects, ...) is derived from it.
+# Dev: keeps its piecewise RO prod-store mirrors — defaults are ./repo-relative
+# and MUST stay in sync with docker-compose.dev.yml.
+home_path="$(env_var OMP_DECK_HOST_HOME)"
+kb_path_home="${home_path:+$home_path/kb}"
+data_path="$(env_var OMP_DECK_DATA ./data)"
+ssl_path="$(env_var OMP_DECK_SSL_DIR_HOST ./apps/web/ssl)"
+# dev mirrors (unchanged)
+kb_path="$(env_var OMP_DECK_KB_HOST ./kb)"
 skills_path="$(env_var OMP_DECK_SKILLS_HOST ./skills)"
 agents_path="$(env_var OMP_DECK_AGENTS_HOST ./agent/agents)"
 commands_path="$(env_var OMP_DECK_COMMANDS_HOST ./agent/commands)"
-sessions_path="$(env_var OMP_DECK_SESSIONS_HOST ./agent/sessions)"
-blobs_path="$(env_var OMP_DECK_BLOBS_HOST ./agent/blobs)"
-db_path="$(env_var OMP_DECK_AGENT_DB_HOST ./agent/agent.db)"
 models_yml="$(env_var OMP_DECK_MODELS_YML_HOST ./agent/models.yml)"
 config_yml="$(env_var OMP_DECK_CONFIG_YML_HOST ./agent/config.yml)"
 extension_host="$(env_var OMP_DECK_EXTENSION_HOST ./agent/omp-native.js)"
 plugins_path="$(env_var OMP_DECK_PLUGINS_HOST ./plugins)"
 marketplaces="$(env_var OMP_DECK_MARKETPLACES_HOST ./plugins/marketplaces.json)"
-kb_path="$(env_var OMP_DECK_KB_HOST ./kb)"
-data_path="$(env_var OMP_DECK_DATA ./data)"
-workspace_path="$(env_var OMP_DECK_WORKSPACE ./workspace)"
 projects_path="$(env_var OMP_DECK_PROJECTS_BASE_DIR ./Projects)"
 docs_path="$(env_var OMP_DECK_DOCS_HOST ./Documents)"
 downloads_path="$(env_var OMP_DECK_DOWNLOADS_HOST ./Downloads)"
 pictures_path="$(env_var OMP_DECK_PICTURES_HOST ./Pictures)"
-ssl_path="$(env_var OMP_DECK_SSL_DIR_HOST ./apps/web/ssl)"
 dev_data="$(env_var OMP_DECK_DEV_DATA_DIR ./.deck-dev/data)"
 dev_workspace="$(env_var OMP_DECK_DEV_WORKSPACE ./.deck-dev/workspace)"
 dev_agent="$(env_var OMP_DECK_DEV_AGENT_DIR ./.deck-dev/agent)"
@@ -174,53 +178,35 @@ dev_db="$dev_agent/agent.db"
 preflight_prod() {
   echo
   echo "prod (docker-compose.yml) — .env resolved"
-  echo "  agent dir (whole RO base)     $agent_dir"
-  # whole agent config dir — read-only base
-  if [ -d "$agent_dir" ]; then
-    pass "agent dir (RO base)" "$agent_dir"
+  echo "  home (RW, mounted at same path)  ${home_path:-<OMP_DECK_HOST_HOME unset>}"
+
+  # The ONE RW mount — the owner's home dir. Required; everything under it is
+  # derived. Fail loudly, never auto-create.
+  if [ -n "$home_path" ] && [ -d "$home_path" ]; then
+    pass "home (RW)" "$home_path"
   else
-    fail "agent dir (RO base)" "$agent_dir is not a directory — set OMP_DECK_AGENT_DIR_HOST in .env"
+    fail "home (RW)" "${home_path:-<unset>} — set OMP_DECK_HOST_HOME in .env to your real home (e.g. /home/netyeti). Mount is required; prod state is never auto-created."
   fi
 
-  # RW overlays
-  ensure_dir "$skills_path" "skills (RW)" "set OMP_DECK_SKILLS_HOST"
-  ensure_dir "$agents_path" "agents (RW)" "set OMP_DECK_AGENTS_HOST"
-  ensure_dir "$commands_path" "commands (RW)" "set OMP_DECK_COMMANDS_HOST"
-  ensure_dir "$sessions_path" "sessions (RW)" "set OMP_DECK_SESSIONS_HOST"
-  ensure_dir "$blobs_path" "blobs (RW)" "set OMP_DECK_BLOBS_HOST"
-
-  # agent.db family (RW; sidecars are touched empty if missing)
-  ensure_file "$db_path" "agent.db (RW)" "set OMP_DECK_AGENT_DB_HOST — prod config is never auto-created"
-  if [ -f "$db_path" ]; then
-    for suffix in -shm -wal; do
-      local sidecar="$db_path$suffix"
-      if [ -f "$sidecar" ]; then
-        pass "agent.db$suffix (RW)" "$sidecar"
-      else
-        warn "agent.db$suffix missing — start touches an empty file (prod config never created)" "$sidecar"
-      fi
-    done
+  # Derived from the home — the deck reads/writes these like the CLI. Missing
+  # is not fatal (fresh machines start with defaults), so warn, not fail.
+  if [ -n "$home_path" ] && [ -d "$home_path/.omp/agent" ]; then
+    pass "agent dir (under home)" "$home_path/.omp/agent"
+  else
+    warn "agent dir missing" "$home_path/.omp/agent — the deck creates it on first use"
+  fi
+  if [ -n "$home_path" ] && [ -d "$kb_path_home" ]; then
+    pass "kb (under home)" "$kb_path_home"
+  else
+    warn "kb missing" "$kb_path_home — the cockpit shows an empty wiki; create it to see content"
   fi
 
-  # RO files + dirs
-  ensure_file "$models_yml" "models.yml (RO)" "set OMP_DECK_MODELS_YML_HOST"
-  ensure_file "$config_yml" "config.yml (RO)" "set OMP_DECK_CONFIG_YML_HOST"
-  ensure_file "$extension_host" "omp-native.js (RO)" "set OMP_DECK_EXTENSION_HOST"
-  ensure_dir "$plugins_path" "plugins (RW)" "set OMP_DECK_PLUGINS_HOST"
-  ensure_file "$marketplaces" "marketplaces.json (RW)" "set OMP_DECK_MARKETPLACES_HOST"
-  ensure_dir "$kb_path" "kb (RW)" "set OMP_DECK_KB_HOST"
+  # SSL cert dir — read-only mount; must exist (the server reads it on boot)
   ensure_dir "$ssl_path" "ssl (RO)" "set OMP_DECK_SSL_DIR_HOST — self-signed CA lives here"
 
-  # managed state — mkdir -p'd on start, reported here so a fresh clone fails
+  # managed state — mkdir -p'd on start; reported here so a fresh clone fails
   # loudly rather than silently mounting a missing dir
   if [ -d "$data_path" ]; then pass "managed data dir (RW)" "$data_path"; else warn "data dir missing — start creates it ($data_path)" "managed state"; fi
-  if [ -d "$workspace_path" ]; then pass "workspace (RW)" "$workspace_path"; else warn "workspace missing — start creates it ($workspace_path)" "managed state"; fi
-
-  # RO browse trees
-  ensure_dir "$projects_path" "Projects (RO)" "set OMP_DECK_PROJECTS_BASE_DIR"
-  ensure_dir "$docs_path" "Documents (RO)" "set OMP_DECK_DOCS_HOST"
-  ensure_dir "$downloads_path" "Downloads (RO)" "set OMP_DECK_DOWNLOADS_HOST"
-  ensure_dir "$pictures_path" "Pictures (RO)" "set OMP_DECK_PICTURES_HOST"
 
   summary "prod"
 }
@@ -282,10 +268,11 @@ dev_ensure_dirs() {
 
 dev_seed_db() {
   # prod db → dev-owned store; one-time only (dev file exists → never re-seeded)
-  if [ -s "$db_path" ] && [ ! -s "$dev_db" ]; then
-    cp -f "$db_path" "$dev_db" 2>/dev/null || true
-    [ -f "$db_path-shm" ] && cp -f "$db_path-shm" "$dev_db-shm" 2>/dev/null || true
-    [ -f "$db_path-wal" ] && cp -f "$db_path-wal" "$dev_db-wal" 2>/dev/null || true
+  local prod_db="$home_path/.omp/agent/agent.db"
+  if [ -s "$prod_db" ] && [ ! -s "$dev_db" ]; then
+    cp -f "$prod_db" "$dev_db" 2>/dev/null || true
+    [ -f "$prod_db-shm" ] && cp -f "$prod_db-shm" "$dev_db-shm" 2>/dev/null || true
+    [ -f "$prod_db-wal" ] && cp -f "$prod_db-wal" "$dev_db-wal" 2>/dev/null || true
     echo "  seeded dev agent.db from prod store (one-time; never re-seeded)."
   fi
 }
@@ -308,9 +295,8 @@ case "$CMD" in
         echo "  gate: ON — OMP_DECK_AUTH_PASSWORD set (/login required)"
       fi
 
-      # managed state only — prod config files are never created
-      mkdir -p "$data_path" "$workspace_path"
-      touch_sidecars "$db_path"
+      # managed state only — prod files are never created
+      mkdir -p "$data_path"
       if ! preflight_prod; then
         echo "Prod preflight failed — fix the paths above (see .env.example) and re-run."
         exit 1

@@ -1,10 +1,9 @@
 # Projects — placeholder
 
-This directory is the default host root for the Projects-tree bind mount
-(`OMP_DECK_PROJECTS_BASE_DIR`, default `./Projects` → container `/home/bun/Projects`).
-A fresh checkout ships this empty placeholder so the mount target exists.
+This directory is a **repo-local placeholder** — in prod the Projects tree is
+not mounted as a separate tree; it is the owner's real `$HOME/Projects`
+(inside the home mount). It exists so a fresh checkout keeps the repo
+self-contained.
 
-Point the env var at your real project tree (e.g. `/home/netyeti/Projects`)
-in `.env` rather than relying on the default, or copy/symlink your projects
-here. The deck never writes files into this tree — it only browses it for
-the /workspaces picker.
+The deck's `/workspaces` picker browses the home directory (default cwd is
+`$HOME/Projects` when it exists) and reads/edits files there freely.
