@@ -163,7 +163,7 @@ Compose:
 docker compose up -d --build
 ```
 
-The compose file runs host networking (no `ports:` section) and bind-mounts `./kb`, `./data`, `./workspace`, `./skills`, `./agent/{agents,commands,sessions,blobs,skills}`, `./Projects` (read-only), `./Documents`/`./Downloads`/`./Pictures` (read-only) — never named volumes. Override the host paths via `.env` (gitignored; see `.env.example` — compose-level vars such as `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_PROJECTS_BASE_DIR` / `OMP_DECK_WORKSPACE`). Sit Tailscale on top of the host port — same recipe as above.
+The compose file runs host networking (no `ports:` section) and bind-mounts `./kb`, `./data`, `./workspace`, `./skills`, `./agent/{agents,commands,sessions,blobs,skills}`, `./Projects` (read-write), `./Documents`/`./Downloads`/`./Pictures` (read-write) — never named volumes. Override the host paths via `.env` (gitignored; see `.env.example` — compose-level vars such as `OMP_DECK_KB_HOST` / `OMP_DECK_DATA` / `OMP_DECK_PROJECTS_BASE_DIR` / `OMP_DECK_WORKSPACE`). Sit Tailscale on top of the host port — same recipe as above.
 
 **Auth state**: the host-side bind-mounts under `./agent/` (`agents`, `commands`, `sessions`, `blobs`, `skills`) carry the deck's managed dirs only. The SDK resolves its own dir (`~/.omp/agent` in the container, or `PI_CODING_AGENT_DIR`) and that path is **persistent via the piecewise bind-mounts** (`sessions` + `blobs` + `agent.db` + WAL/shm) — restarting the container does NOT re-prompt for auth. The deck re-reads those mounts live in prod.
 

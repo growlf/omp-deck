@@ -103,8 +103,8 @@ your provider credentials), `./plugins` (installed plugins — RW so the deck
 can add/remove), `./plugins/marketplaces.json`, `./kb` (markdown root),
 `./data` (SQLite + managed state — the container's `/data/omp-deck/.env` is
 the deck's managed state), `./workspace` (agent working dir). `./Projects` +
-`./Documents`/`./Downloads`/`./Pictures` are mapped read-only
-(browse-only via the workspace picker). `./apps/web/ssl` is mapped read-only
+`./Documents`/`./Downloads`/`./Pictures` are mapped read-write (the agent edits
+them; the workspace picker still browses them to pin individual projects). `./apps/web/ssl` is mapped read-only
 (TLS certs). Copy
 `.env.example` to `.env` (gitignored; `.env.example` is committed) to
 override the host bind-mounts (`OMP_DECK_AGENT_DIR_HOST`, `OMP_DECK_KB_HOST`,

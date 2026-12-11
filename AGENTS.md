@@ -11,8 +11,9 @@ https 8788/5173), dev as read-only stack.
   (read/edit/create/delete), config, sessions. Never describe it as a
   read-only viewer; it is not one. Do not silently weaken it to read-only.
 - The KB bind (`${OMP_DECK_KB_HOST:-./kb}` → `/home/bun/kb`) is **writable**;
-  only the SSL cert dir is read-only (`docker-compose.yml`). The dev stack is
-  the read-only variant.
+  the Projects / Documents / Downloads / Pictures trees are also writable.
+  Only the whole-`agent`-dir base, the extension file, and the SSL cert dir
+  are read-only (`docker-compose.yml`). The dev stack is the read-only variant.
 
 ## kb cockpit layout (as landed 2026-12-09)
 

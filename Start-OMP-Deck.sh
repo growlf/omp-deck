@@ -10,7 +10,7 @@
 # Prod (`start prod`): whole-dir RO base for the agent config dir (.env-
 # resolved; default ./agent) + RW overlays for skills/agents/commands/
 # sessions/blobs/agent.db (+shm/wal), RW data/workspace/kb/plugins/
-# marketplaces, RO browse trees. Every mount source is env-configurable via
+# marketplaces and RW Projects/Documents/Downloads/Pictures trees. Every mount source is env-configurable via
 # .env — see .env.example. Prod binds 127.0.0.1 by default (OMP_DECK_HOST in
 # .env overrides); set OMP_DECK_AUTH_PASSWORD to enable the shared-password
 # gate (/login), or front it with a proxy that enforces auth.
@@ -216,11 +216,11 @@ preflight_prod() {
   if [ -d "$data_path" ]; then pass "managed data dir (RW)" "$data_path"; else warn "data dir missing — start creates it ($data_path)" "managed state"; fi
   if [ -d "$workspace_path" ]; then pass "workspace (RW)" "$workspace_path"; else warn "workspace missing — start creates it ($workspace_path)" "managed state"; fi
 
-  # RO browse trees
-  ensure_dir "$projects_path" "Projects (RO)" "set OMP_DECK_PROJECTS_BASE_DIR"
-  ensure_dir "$docs_path" "Documents (RO)" "set OMP_DECK_DOCS_HOST"
-  ensure_dir "$downloads_path" "Downloads (RO)" "set OMP_DECK_DOWNLOADS_HOST"
-  ensure_dir "$pictures_path" "Pictures (RO)" "set OMP_DECK_PICTURES_HOST"
+  # RW trees
+  ensure_dir "$projects_path" "Projects (RW)" "set OMP_DECK_PROJECTS_BASE_DIR"
+  ensure_dir "$docs_path" "Documents (RW)" "set OMP_DECK_DOCS_HOST"
+  ensure_dir "$downloads_path" "Downloads (RW)" "set OMP_DECK_DOWNLOADS_HOST"
+  ensure_dir "$pictures_path" "Pictures (RW)" "set OMP_DECK_PICTURES_HOST"
 
   summary "prod"
 }

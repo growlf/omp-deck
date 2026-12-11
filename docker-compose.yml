@@ -40,7 +40,7 @@ services:
       # Knowledge-base root resolved by the server (defaults to ~/kb →
       # /home/bun/kb in-container).
       OMP_DECK_KB_ROOT: "/home/bun/kb"
-      # Read-only roadmap file — repo-root ROADMAP.md, mounted read-only via Projects.
+      # Roadmap file — repo-root ROADMAP.md, readable via the Projects tree.
       OMP_DECK_ROADMAP_PATH: "/home/bun/Projects/omp-deck/ROADMAP.md"
       OMP_DECK_DATA_DIR: "/data/omp-deck"
       OMP_DECK_DB_PATH: "/data/omp-deck/deck.db"
@@ -170,32 +170,28 @@ services:
         target: /workspace
         bind:
           create_host_path: false
-      # Projects tree — the picker (Settings → Workspaces) browses /home/bun/Projects
-      # to pin individual projects. Read-only: the picker only reads it.
+      # Projects tree — the agent edits/deletes files here; the picker
+      # (Settings → Workspaces) browses /home/bun/Projects to pin projects.
       - type: bind
         source: ${OMP_DECK_PROJECTS_BASE_DIR:-./Projects}
         target: /home/bun/Projects
-        read_only: true
         bind:
           create_host_path: false
-      # Optional browse trees — Documents / Downloads / Pictures, each at
-      # /home/bun/<name>. Read-only: the picker only reads them.
+      # Optional trees — Documents / Downloads / Pictures, each at
+      # /home/bun/<name> — editable like Projects (the agent reads/edits them).
       - type: bind
         source: ${OMP_DECK_DOCS_HOST:-./Documents}
         target: /home/bun/Documents
-        read_only: true
         bind:
           create_host_path: false
       - type: bind
         source: ${OMP_DECK_DOWNLOADS_HOST:-./Downloads}
         target: /home/bun/Downloads
-        read_only: true
         bind:
           create_host_path: false
       - type: bind
         source: ${OMP_DECK_PICTURES_HOST:-./Pictures}
         target: /home/bun/Pictures
-        read_only: true
         bind:
           create_host_path: false
     # Send SIGTERM to the Bun process directly; it cleans up bridge + bun.serve.

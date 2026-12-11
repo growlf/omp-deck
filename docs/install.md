@@ -60,7 +60,7 @@ In prod (the default compose file), state lives under `./data/`
 (override via `OMP_DECK_DATA`); key host bind-mounts are the KB (`./kb`),
 `./skills`, the piecewise `./agent/{agents,commands,sessions,blobs}`,
 `./agent/{agent.db,agent.db-shm,agent.db-wal,models.yml,config.yml,omp-native.js}`,
-`./plugins` (+`marketplaces.json`), the workspace (`./workspace`), and the read-only
+`./plugins` (+`marketplaces.json`), the workspace (`./workspace`), and the writable
 `./Projects`, `./Documents`, `./Downloads`, `./Pictures` — override the host paths via the compose-level vars
 (see [configuration.md](./configuration.md) — note `./workspace` is `OMP_DECK_WORKSPACE`
 and `./Projects` is `OMP_DECK_PROJECTS_BASE_DIR`, not `OMP_DECK_*_HOST` vars).
