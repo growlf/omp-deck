@@ -10,9 +10,14 @@ https 8788/5173), dev as read-only stack.
 - The **prod service is a GUI with all the access the CLI has** — file access
   (read/edit/create/delete), config, sessions. Never describe it as a
   read-only viewer; it is not one. Do not silently weaken it to read-only.
-- The KB bind (`${OMP_DECK_KB_HOST:-./kb}` → `/home/bun/kb`) is **writable**;
-  only the SSL cert dir is read-only (`docker-compose.yml`). The dev stack is
-  the read-only variant.
+- The owner's **home directory (`$HOME`) is bind-mounted read-write at the
+  same path** — the deck is a web-reflection of the CLI: agent config, sessions,
+  skills, plugins, projects, documents, the kb — everything the CLI can see
+  (`docker-compose.yml`). The only read-only mount is the SSL cert dir.
+  Managed state (`deck.db` + the managed `.env`) lives in `./data` →
+  `/data/omp-deck`, deliberately kept OUT of the home mount. The dev stack is
+  the read-only variant (surgical RO bind-mounts; dev state under
+  `./.deck-dev/`).
 
 ## kb cockpit layout (as landed 2026-12-09)
 
