@@ -30,8 +30,10 @@ describe("resolveRoadmapPath", () => {
 	});
 
 	test("env var overrides the default", () => {
-		process.env.OMP_DECK_ROADMAP_PATH = "/tmp/elsewhere/ROADMAP.md";
-		expect(resolveRoadmapPath()).toBe("/tmp/elsewhere/ROADMAP.md");
+		const override = path.join(os.tmpdir(), "omp-deck-elsewhere", "ROADMAP.md");
+		process.env.OMP_DECK_ROADMAP_PATH = override;
+		expect(resolveRoadmapPath()).not.toBe(path.resolve(process.cwd(), "ROADMAP.md"));
+		expect(resolveRoadmapPath()).toBe(path.resolve(override));
 	});
 
 	test("relative env var resolves against cwd", () => {
