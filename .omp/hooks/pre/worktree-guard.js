@@ -14,7 +14,12 @@
 //     `stat`, `pwd`, `tree`, `which`, `file`, `jq`, `sort`, `uniq`, `comm`,
 //     `cut`, `tr`, `nl`, `strings`, `date`, `seq`, `basename`, `realpath`,
 //     `readlink`, `diff`, `sed`), and `git worktree add` (the sanctioned way to
-//     create a worktree). Output redirects that write a file are forbidden.
+//     create a worktree) — plus prod-stack inspection and lifecycle management:
+//     `docker`/`docker compose` `ps`/`inspect`/`images`/`top`/`logs` (no --follow)
+//     and `up`/`start`/`stop`/`restart`/`down` (no --build/--pull/--volumes) —
+//     everything else (`config`/`build`/`pull`/`exec`/`run`/`system`/`rm`, …) stays blocked.
+//     Output redirects that write a file are forbidden.
+
 //     Read-only commands are never prompted.
 //     Anything that might cause a file change → blocked with a worktree-creation
 //     directive (never an owner prompt).
@@ -39,7 +44,8 @@ const EDIT_TOOLS = new Set(["edit", "write", "ast_edit"]);
 // Remote/shared-state git actions that stay owner-gated even inside a worktree.
 const GIT_BLOCKED = new Set(["push"]);
 const STRICT_REASON_BODY =
-  "main checkout is read-only (strict mode): allowed — strictly read-only commands (git status/log/show/diff/rev-parse/describe/ls-files/blame/grep/ls-tree/for-each-ref/rev-list/show-ref/name-rev/shortlog/stash list/worktree list/worktree add/branch list-only/tag list-only/config --list|--get|--get-all|--get-regexp, fetch (refs-only)/merge --ff-only (fast-forward sync), gh pr view/checks/diff/status/list, gh issue list/view, gh auth status, gh repo view, gh search, gh run list/view, gh release view, gh label list, gh milestone list/view, gh workflow list/view, gh api GET-only, ls/find/grep/rg/cat/head/tail/wc/du/stat/pwd/tree/which/file/jq/sort/uniq/comm/cut/tr/nl/strings/date/seq/basename/realpath/readlink/diff/sed). Everything that might cause a file change → create a fresh .wt/<slug> worktree on a new branch (git worktree add .wt/<slug> -b <branch>) and do the change there — never in main.";
+  "main checkout is read-only (strict mode): allowed — strictly read-only commands (git status/log/show/diff/rev-parse/describe/ls-files/blame/grep/ls-tree/for-each-ref/rev-list/show-ref/name-rev/shortlog/stash list/worktree list/worktree add/branch list-only/tag list-only/config --list|--get|--get-all|--get-regexp, fetch (refs-only)/merge --ff-only (fast-forward sync), gh pr view/checks/diff/status/list, gh issue list/view, gh auth status, gh repo view, gh search, gh run list/view, gh release view, gh label list, gh milestone list/view, gh workflow list/view, gh api GET-only, docker ps/inspect/images/top/logs (no --follow), docker compose ps/top/images/logs (no --follow) + up/start/stop/restart/down (no --build/--pull/--volumes), ls/find/grep/rg/cat/head/tail/wc/du/stat/pwd/tree/which/file/jq/sort/uniq/comm/cut/tr/nl/strings/date/seq/basename/realpath/readlink/diff/sed). Everything that might cause a file change → create a fresh .wt/<slug> worktree on a new branch (git worktree add .wt/<slug> -b <branch>) and do the change there — never in main.";
+
 const WORKTREE_REASON_BODY =
   "PLAN.md (Phase 2 worktree-only rule): main is read-only — no commits/pushes/non-fast-forward merges to main (fast-forward syncs allowed). Work in a .wt/<slug> worktree; ask the owner before touching the dirty main.";
 
@@ -463,7 +469,37 @@ function isAllowedGhCommand(sub1, sub2, tokens) {
   return false;
 }
 
+// docker/compose allowlist (strict mode): prod-stack inspection + lifecycle.
+const DOCKER_SUB_READ_ONLY = new Set(["ps", "inspect", "images", "top", "logs"]);
+const DOCKER_SUB_LIFECYCLE = new Set(["up", "start", "stop", "restart", "down"]);
+// Flag → consumes the following token as its value before the subcommand is scanned.
+const DOCKER_VALUE_FLAGS = new Set([
+  "-f", "--file", "-p", "--project-name", "-c", "--project-directory", "--env-file",
+]);
+
+// Tokens after the binary name. Returns whether the invocation is allowed.
+// Conservative by construction: unknown subcommands or unknown flag values fall through to blocked.
+function isAllowedDockerCommand(tokens) {
+  let rest = Array.isArray(tokens) ? tokens.slice() : [];
+  if (rest[0] === "compose") rest = rest.slice(1); // `docker compose ...`
+  while (rest.length) {
+    const t = rest[0];
+    if (DOCKER_VALUE_FLAGS.has(t)) { rest = rest.slice(2); continue; }
+    if (t.startsWith("-")) { rest = rest.slice(1); continue; } // bare flag
+    break;
+  }
+  const sub = rest[0];
+  if (!sub) return false;
+  const args = rest.slice(1);
+  if (!DOCKER_SUB_READ_ONLY.has(sub) && !DOCKER_SUB_LIFECYCLE.has(sub)) return false;
+  if (sub === "logs" && args.some((t) => t === "-f" || t === "--follow")) return false;
+  if (sub === "up" && args.some((t) => t === "--build" || t === "--pull")) return false;
+  if (sub === "down" && args.some((t) => t === "-v" || t === "--volumes")) return false;
+  return true;
+}
+
 export default function (pi) {
+
   if (!pi || typeof pi.on !== "function") return;
 
   pi.on("tool_call", async (event, ctx) => {
@@ -570,6 +606,14 @@ export default function (pi) {
             };
           }
           continue;
+        }
+
+        // docker/compose: strict mode only — prod-stack inspection + lifecycle
+        // allowlist. Worktree mode allows any command (git push/gh pr merge
+        // excepted), so docker is not gated there.
+        if (!isWorktreePath(cwd) && (head === "docker" || head === "docker-compose")) {
+          if (isAllowedDockerCommand(tokens.slice(1))) continue;
+          return blockStrict("docker", cwd, STRICT_REASON_BODY);
         }
 
         // Non-git/gh shell command.
