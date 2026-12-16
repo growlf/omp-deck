@@ -35,6 +35,12 @@ export interface SessionSummary {
 	messageCount: number;
 	/** True iff the session is file-backed and owned by an external omp process. */
 	external?: boolean;
+	/**
+	 * True iff an external omp process holds the session's file lease right now.
+	 * Honest ownership signal (kernel file lock), distinct from a session merely
+	 * being recently updated. Undefined means the server could not determine it.
+	 */
+	live?: boolean;
 }
 
 export interface WorkspaceEntry {

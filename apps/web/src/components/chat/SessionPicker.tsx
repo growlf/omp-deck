@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Clock, ClipboardList, MessagesSquare, Plus } from "lucide-react";
+import { ArrowRight, Clock, ClipboardList, Eye, LogIn, MessagesSquare, Plus } from "lucide-react";
 import type { SessionSummary } from "@omp-deck/protocol";
 
 import { selectActiveSession, useStore } from "@/lib/store";
@@ -23,6 +23,7 @@ export function SessionPicker() {
 	const sessions = useStore((s) => s.sessions);
 	const sessionsById = useStore((s) => s.sessionsById);
 	const createSession = useStore((s) => s.createSession);
+	const takeOverSession = useStore((s) => s.takeOverSession);
 	const selectSession = useStore((s) => s.selectSession);
 	const refreshSessions = useStore((s) => s.refreshSessions);
 	const worktrees = useStore((s) => s.worktrees);
@@ -68,13 +69,25 @@ export function SessionPicker() {
 		}
 	}
 
-	async function resume(s: SessionSummary): Promise<void> {
+	async function takeOver(s: SessionSummary): Promise<void> {
 		setBusy(true);
 		try {
-			await createSession({ cwd: cwdInUse, resumeFromPath: s.path, ...(s.external === true ? { external: true } : {}) });
+			await takeOverSession({ cwd: cwdInUse, resumeFromPath: s.path });
 		} catch (err) {
 			console.error(err);
-			alert(`Failed to resume: ${String(err)}`);
+			alert(`Failed to take over session: ${String(err)}`);
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function watch(s: SessionSummary): Promise<void> {
+		setBusy(true);
+		try {
+			await createSession({ cwd: cwdInUse, resumeFromPath: s.path, external: true });
+		} catch (err) {
+			console.error(err);
+			alert(`Failed to watch session: ${String(err)}`);
 		} finally {
 			setBusy(false);
 		}
@@ -181,6 +194,14 @@ export function SessionPicker() {
 										<span className="flex-1 truncate text-ink">
 											{s.sessionName || formatSessionId(s.sessionId)}
 										</span>
+										{s.external === true ? (
+											<span
+												className="shrink-0 rounded border border-line-strong px-1 py-px font-mono text-[10px] uppercase tracking-meta text-ink-3"
+												title="External session — read-only tail"
+											>
+												ext
+											</span>
+										) : null}
 										<span className="font-mono text-2xs text-ink-3">
 											{shortPath(s.cwd, 32)}
 										</span>
@@ -196,30 +217,58 @@ export function SessionPicker() {
 					<section className="mt-6">
 						<div className="meta mb-2">Recent</div>
 						<ul className="space-y-1">
-							{recent.persisted.map((s) => (
-								<li key={s.id}>
-									<button
-										type="button"
-										onClick={() => void resume(s)}
-										disabled={busy}
-										className={cn(
-											"group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm",
-											"hover:bg-paper-3/60 disabled:opacity-60",
-										)}
-									>
-										<Clock className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-										<span className="flex-1 truncate text-ink">
-											{s.title || formatSessionId(s.id)}
-										</span>
-										<span className="font-mono text-2xs text-ink-4">
-											{shortPath(s.cwd, 24)} · {s.messageCount}m
-										</span>
-										<span className="font-mono text-2xs text-ink-4">
-											{formatRelative(s.updatedAt || s.createdAt)}
-										</span>
-									</button>
-								</li>
-							))}
+							{recent.persisted.map((s) => {
+								const live = s.live === true;
+								return (
+									<li key={s.id} className="flex items-center gap-1">
+										<button
+											type="button"
+											onClick={() => void takeOver(s)}
+											disabled={busy}
+											className={cn(
+												"group flex flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm",
+												"hover:bg-paper-3/60 disabled:opacity-60",
+											)}
+										>
+											<Clock className="h-3.5 w-3.5 shrink-0 text-ink-4" />
+											<span className="flex-1 truncate text-ink">
+												{s.title || formatSessionId(s.id)}
+											</span>
+											{live ? (
+												<span className="shrink-0 rounded border border-accent/50 bg-accent/10 px-1 py-px font-mono text-[10px] uppercase tracking-meta text-accent">
+													live
+												</span>
+											) : null}
+											<span className="font-mono text-2xs text-ink-4">
+												{shortPath(s.cwd, 24)} · {s.messageCount}m
+											</span>
+											<span className="font-mono text-2xs text-ink-4">
+												{formatRelative(s.updatedAt || s.createdAt)}
+											</span>
+										</button>
+										<div className="flex shrink-0 items-center gap-1 pr-1">
+											<button
+												type="button"
+												title="Watch read-only — tail the session without taking ownership"
+												onClick={() => void watch(s)}
+												disabled={busy}
+												className="rounded p-1 text-ink-3 transition-colors hover:bg-paper-3/60 hover:text-ink disabled:opacity-40"
+											>
+												<Eye className="h-3.5 w-3.5" />
+											</button>
+											<button
+												type="button"
+												title={live ? "Session is live — take over once the external process exits" : "Take over — own the session deck-side"}
+												onClick={() => void takeOver(s)}
+												disabled={busy || live}
+												className="rounded p-1 text-ink-3 transition-colors hover:bg-paper-3/60 hover:text-ink disabled:opacity-40"
+											>
+												<LogIn className="h-3.5 w-3.5" />
+											</button>
+										</div>
+									</li>
+								);
+							})}
 						</ul>
 					</section>
 				) : recent.live.length === 0 ? (

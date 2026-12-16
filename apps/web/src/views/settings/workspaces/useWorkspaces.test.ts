@@ -67,6 +67,15 @@ mock.module("@/lib/api", () => ({
 	api: {
 		listWorkspaces: () => Promise.resolve({ workspaces: [], defaultCwd: "" }),
 	},
+	// Stub for store.ts's `instanceof` check — the orchestration under test
+	// never exercises the take-over path, but the import must resolve.
+	ApiError: class ApiError extends Error {
+		code?: string;
+		constructor(public status: number, public path: string, public body: unknown) {
+			super(String(body));
+			this.name = "ApiError";
+		}
+	},
 }));
 
 // Import after the mocks are registered so the module under test picks them up.

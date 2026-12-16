@@ -1,5 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore, selectActiveSession } from "@/lib/store";
+import { api } from "@/lib/api";
+import { Eye, LogIn } from "lucide-react";
+import type { SessionUi } from "@/lib/types";
 import { ChatHeader } from "./chat/ChatHeader";
 import { SessionPicker } from "./chat/SessionPicker";
 import { UserMessage } from "./messages/UserMessage";
@@ -55,6 +58,7 @@ export function Chat() {
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<ChatHeader />
+			{session.external === true ? <WatchBanner session={session} /> : null}
 			<div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto">
 				<div className="mx-auto flex max-w-[760px] flex-col gap-7 px-6 py-10">
 					{messages.length === 0 ? (
@@ -128,6 +132,94 @@ export function Chat() {
 					) : null}
 				</div>
 			</div>
+		</div>
+	);
+}
+
+/**
+ * Banner shown when the active session is tailer-backed (an external omp
+ * process owns the file). Polls the kernel lease probe every 2s and offers a
+ * Take over button — enabled only once the file is free.
+ */
+function WatchBanner({ session }: { session: SessionUi }) {
+	const takeOverSession = useStore((s) => s.takeOverSession);
+	const [lease, setLease] = useState<boolean | null | undefined>(undefined);
+	const [busy, setBusy] = useState(false);
+
+	useEffect(() => {
+		let cancelled = false;
+		async function probe(): Promise<void> {
+			try {
+				const resp = await api.sessionLease(session.sessionId);
+				if (!cancelled) setLease(resp.live);
+			} catch {
+				// Keep the last known state — transient probe failure must not
+				// yank the banner into a misleading "free" state.
+			}
+		}
+		void probe();
+		const t = setInterval(probe, 2000);
+		return () => {
+			cancelled = true;
+			clearInterval(t);
+		};
+	}, [session.sessionId]);
+
+	async function handleTakeOver(): Promise<void> {
+		const file = session.sessionFile;
+		if (!file) return;
+		setBusy(true);
+		try {
+			await takeOverSession({ cwd: session.cwd, resumeFromPath: file });
+		} catch (err) {
+			console.error(err);
+			alert(`Failed to take over session: ${String(err)}`);
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	const live = lease === true;
+	const unknown = lease === null || lease === undefined;
+
+	return (
+		<div
+			className="flex flex-wrap items-center gap-3 border-b border-line bg-paper-2 px-4 py-2"
+			role="status"
+			aria-live="polite"
+		>
+			<Eye className="h-4 w-4 shrink-0 text-ink-3" />
+			<div className="min-w-0 flex-1">
+				<div className="text-xs text-ink">
+					Watching live session — read-only
+					{live ? (
+						<span className="ml-2 font-mono text-2xs uppercase tracking-meta text-warning">
+							live
+						</span>
+					) : null}
+				</div>
+				<div className="truncate font-mono text-2xs text-ink-3">
+					{unknown
+						? "Owner unknown — take over may fall back to watch mode."
+						: live
+							? "An external omp process owns this file. Take over once it exits."
+							: "The file is free — take over to own the session deck-side."}
+				</div>
+			</div>
+			<button
+				type="button"
+				disabled={live || busy}
+				onClick={() => void handleTakeOver()}
+				title={
+					live
+						? "Session is live — take over once the external process exits"
+						: "Take over — own the session deck-side"
+				}
+				className="flex shrink-0 items-center gap-1.5 rounded border border-line px-2 py-1 text-2xs text-ink-2 transition-colors hover:border-line-strong hover:text-ink disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink-2"
+			>
+				<LogIn className="h-3 w-3" />
+				{busy ? "Taking over…" : "Take over"}
+			</button>
 		</div>
 	);
 }

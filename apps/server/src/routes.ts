@@ -18,7 +18,8 @@ import { getBuildInfo } from "./build-info.ts";
 import { getUpdateCheck } from "./update-check.ts";
 import type { AgentBridge, SessionHandle } from "./bridge/types.ts";
 import fs from "node:fs";
-import { archiveSessionFile, isRecentlyModified, rewriteSessionTitle } from "./jsonl-tailer.ts";
+import { archiveSessionFile, rewriteSessionTitle } from "./jsonl-tailer.ts";
+import { SessionLiveError } from "./bridge/types.ts";
 import { isLoopbackRequest } from "./routes-settings.ts";
 import path from "node:path";
 
@@ -61,11 +62,14 @@ import {
 	writeDraft,
 } from "./draft-store.ts";
 
-const LIVE_WRITER_WINDOW_MS = 120_000;
-
-function liveWriterGuardError(filePath: string): string | undefined {
-	if (isRecentlyModified(filePath, LIVE_WRITER_WINDOW_MS)) {
-		return "session updated within the last 2 minutes — external process may still be writing; stop it first";
+/**
+ * Honest ownership signal for destructive routes: the kernel file-lease probe,
+ * not an mtime heuristic. Returns a user-facing message when the session is
+ * live, or undefined when the op may proceed.
+ */
+function liveGuardError(bridge: AgentBridge, id: string): string | undefined {
+	if (bridge.sessionLeaseHeld(id) === true) {
+		return "session is live — an external omp process owns it; stop it first";
 	}
 	return undefined;
 }
@@ -213,8 +217,11 @@ export function buildRouter(
 			});
 			return c.json(resp);
 		} catch (err) {
+			if (err instanceof SessionLiveError) {
+				return c.json({ error: err.message, code: err.code }, 409);
+			}
 			log.error(`createSession failed`, err);
-			return c.json({ error: String(err) }, 500);
+			return c.json({ error: (err as Error)?.message ?? String(err) }, 500);
 		}
 	});
 
@@ -270,8 +277,8 @@ export function buildRouter(
 				if (handle.isResumed) {
 					const filePath = handle.sessionFile;
 					if (!filePath) return c.json({ error: "session file not found" }, 404);
-					const guard = liveWriterGuardError(filePath);
-					if (guard) return c.json({ error: guard }, 409);
+					const guard = liveGuardError(bridge, id);
+					if (guard) return c.json({ error: guard, code: "session-live" }, 409);
 					try {
 						rewriteSessionTitle(filePath, trimmed);
 					} catch (err) {
@@ -325,8 +332,8 @@ export function buildRouter(
 		if (handle.isResumed) {
 			const filePath = handle.sessionFile;
 			if (!filePath) return c.json({ error: "session file not found" }, 404);
-			const guard = liveWriterGuardError(filePath);
-			if (guard) return c.json({ error: guard }, 409);
+			const guard = liveGuardError(bridge, id);
+			if (guard) return c.json({ error: guard, code: "session-live" }, 409);
 		}
 		try {
 			await handle.dispose();
@@ -345,8 +352,8 @@ export function buildRouter(
 		if (!fs.existsSync(filePath)) {
 			return c.json({ error: "session file not found" }, 404);
 		}
-		const guard = liveWriterGuardError(filePath);
-		if (guard) return c.json({ error: guard }, 409);
+		const guard = liveGuardError(bridge, id);
+		if (guard) return c.json({ error: guard, code: "session-live" }, 409);
 		const result = archiveSessionFile(filePath);
 		if (result.error || !result.archivedTo) {
 			log.error(`archive failed for session ${id}`, result.error);
@@ -360,6 +367,12 @@ export function buildRouter(
 			}
 		}
 		return c.json({ archivedTo: path.basename(result.archivedTo) });
+	});
+
+	/** Honest lease status for one session — used by the watch view's poll. */
+	app.get("/sessions/:id/lease", async (c) => {
+		const id = c.req.param("id");
+		return c.json({ live: bridge.sessionLeaseHeld(id) });
 	});
 
 	// ── Opt-in per-session draft persistence ─────────────────────────────
