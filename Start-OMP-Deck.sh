@@ -302,7 +302,9 @@ case "$CMD" in
         exit 1
       fi
       "${COMPOSE_PROD[@]}" up -d --build
-      echo "Deck up (prod). Web on port 5173 (self-signed HTTPS)."
+      prod_url="https://$(env_var OMP_DECK_HOST 127.0.0.1):5173/"
+      echo "Deck up (prod). Web on $prod_url (self-signed HTTPS)."
+      open "$prod_url" 2>/dev/null || true
       exit 0
     fi
 
