@@ -28,6 +28,12 @@ import {
 	isPublicPath,
 	minimalHealthPayload,
 } from "./gate.ts";
+import {
+	mintAgentToken,
+	verifyAgentToken,
+	verifyInternalToken,
+	AGENT_TOKEN_ENV,
+} from "./routines/internal-auth.ts";
 import { resolveBunExecutable } from "./runtime-bun.ts";
 import { primeUpdateCheckOnBoot } from "./update-check.ts";
 import { buildRouter } from "./routes.ts";
@@ -178,6 +184,12 @@ async function main(): Promise<void> {
 	// /uploads — and the landing/static path 303-redirects to the login form.
 	// Unset = gate off (current behavior); a warning is logged below when the
 	// bind is not loopback.
+	//
+	// Internal bypass (agent access): the deck's own in-process callers —
+	// the agent (whose bash/hooks run under the deck) and the routine runner's
+	// http step — are handed HMAC tokens and may hit /api/* without a
+	// session cookie. /ws and /uploads stay session-cookie-only; the agent
+	// token is never logged, never echoed, never returned.
 	const authEnabled = !!config.authPassword;
 	const dataDir = path.dirname(config.dbPath);
 	configureAudit(dataDir);
@@ -189,15 +201,28 @@ async function main(): Promise<void> {
 	} else if (authEnabled && !loopback) {
 		log.info(`auth gate ENABLED — serving on ${config.host}:${config.port}`);
 	}
+	// Hand the agent (in-process — same Bun process) its internal token so it
+	// can hit the deck's own REST API without a session cookie. Boot-scoped,
+	// never logged, never returned — an in-process bypass, not user auth.
+	process.env[AGENT_TOKEN_ENV] = mintAgentToken();
+
 	const loginLimiter = new LoginRateLimiter(5, 5 * 60_000, 5 * 60_000);
 	function audit(event: { action: string; path?: string; detail?: string }): void {
 		auditEvent(event);
 	}
-	function isAuthorized(req: Request): boolean {
+	function isAuthorized(req: Request, pathname: string): boolean {
 		if (!authEnabled) return true;
 		const token = readSessionToken(req.headers.get("cookie"));
-		if (!token) return false;
-		return verifySessionToken(token, config.authPassword as string);
+		if (token && verifySessionToken(token, config.authPassword as string)) return true;
+		// Internal bypass: the agent and the routine runner's http step are in-
+		// process callers and hit /api/* with their own HMAC token. /ws and
+		// /uploads stay session-cookie-only; public paths are handled before
+		// the gate, so this only sees non-public paths.
+		if (pathname.startsWith("/api/")) {
+			if (verifyAgentToken(req).ok) return true;
+			if (verifyInternalToken(req).ok) return true;
+		}
+		return false;
 	}
 	async function handleLogin(req: Request): Promise<Response> {
 		return handleLoginRequest(req, {
@@ -230,11 +255,12 @@ async function main(): Promise<void> {
 				return await handleLogin(req);
 			}
 
-			// Gate (issue #6, Option A): require a signed session cookie before
+			// Gate (issue #6, Option A): require a signed session cookie — or,
+			// for /api paths, an internal agent/routine-runner token — before
 			// anything else. Landing/static 303 → /login; /api returns JSON 401;
 			// /uploads 404 (no path leak); /ws returns 401 so the WebSocket
 			// handshake never completes.
-			const denied = gateBlockResponse(url.pathname, isAuthorized(req));
+			const denied = gateBlockResponse(url.pathname, isAuthorized(req, url.pathname));
 			if (denied) return denied;
 
 			if (url.pathname === "/ws") {

@@ -1,17 +1,24 @@
 /**
- * Internal routine-runner bearer-token mint + verify.
+ * Internal bearer-token mint + verify for the deck's own in-process callers.
  *
- * The `http` step type can call the deck's own REST API (e.g. /api/tasks) from
- * inside a routine without a user session. We mint an HMAC-SHA256 token per
- * run, inject it as an Authorization header on outgoing localhost requests,
- * and validate it on the receiving side via middleware. The secret is a stable
- * server-side env var; tokens carry the runId so a leak of run A's token
- * doesn't authenticate as run B.
+ * Two callers need to reach the deck's own REST API without a user session:
+ *  - the agent itself (the process whose bash/hooks run under the deck) —
+ *    bound to a stable identity; and
+ *  - the routine runner's http step (e.g. calls to /api/tasks) — bound to a
+ *    specific runId so a leak of run A's token cannot authenticate as run B.
  *
- * Threat model: this isn't user-facing auth. It's an internal bypass so the
- * routine runner (which runs in-process with the rest of the server) can hit
- * its own API without round-tripping a session cookie. The middleware checks
- * BOTH the HMAC AND the runId being present + plausible.
+ * The edge gate rejects every path other than /api/health and /login unless
+ * it carries a signed session cookie. To let those in-process callers hit
+ * the REST API, the deck mints an HMAC-SHA256 token per identity, hands it
+ * to each caller (in-process env var for the agent; Authorization header
+ * on outgoing localhost requests for the runner), and validates it on the
+ * receiving side in the gate. The secret is a stable server-side env var
+ * (boot-scoped random when unset); tokens are never persisted and never
+ * logged.
+ *
+ * Threat model: this isn't user-facing auth. It is an internal bypass so
+ * in-process callers can hit the deck's own REST API without round-tripping
+ * a session cookie. /ws and /uploads stay session-cookie-only.
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -19,6 +26,11 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 const ENV_KEY = "DECK_INTERNAL_RUNNER_SECRET";
 const HEADER_TOKEN = "X-Routine-Internal-Auth";
 const HEADER_RUN_ID = "X-Routine-Run-Id";
+
+/** Agent token: stable identity for the in-process agent, minted per boot. */
+const AGENT_IDENTITY = "agent";
+export const AGENT_AUTH_HEADER = "X-Agent-Internal-Auth";
+export const AGENT_TOKEN_ENV = "OMP_DECK_AGENT_TOKEN";
 
 let cachedSecret: string | null = null;
 
@@ -54,6 +66,23 @@ export function verifyInternalToken(req: Request): { ok: true; runId: string } |
 	if (a.length !== b.length) return { ok: false, reason: "length mismatch" };
 	if (!timingSafeEqual(a, b)) return { ok: false, reason: "hmac mismatch" };
 	return { ok: true, runId };
+}
+
+/** The agent token: HMAC(secret, "agent") — stable for the life of the process. */
+export function mintAgentToken(): string {
+	return createHmac("sha256", getSecret()).update(AGENT_IDENTITY).digest("hex");
+}
+
+/** Check whether the request headers carry a valid agent token. */
+export function verifyAgentToken(req: Request): { ok: true } | { ok: false; reason: string } {
+	const presented = req.headers.get(AGENT_AUTH_HEADER);
+	if (!presented) return { ok: false, reason: "missing agent token" };
+	const expected = mintAgentToken();
+	const a = Buffer.from(presented, "hex");
+	const b = Buffer.from(expected, "hex");
+	if (a.length !== b.length) return { ok: false, reason: "length mismatch" };
+	if (!timingSafeEqual(a, b)) return { ok: false, reason: "hmac mismatch" };
+	return { ok: true };
 }
 
 export const INTERNAL_AUTH_HEADERS = {
