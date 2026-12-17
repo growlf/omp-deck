@@ -36,9 +36,10 @@ export interface SessionSummary {
 	/** True iff the session is file-backed and owned by an external omp process. */
 	external?: boolean;
 	/**
-	 * True iff an external omp process holds the session's file lease right now.
-	 * Honest ownership signal (kernel file lock), distinct from a session merely
-	 * being recently updated. Undefined means the server could not determine it.
+	 * True iff an external process (not this deck) currently holds the session's
+	 * file lease. Honest ownership signal (kernel file lock), distinct from a
+	 * session merely being recently updated. Undefined means the server could
+	 * not determine it.
 	 */
 	live?: boolean;
 }

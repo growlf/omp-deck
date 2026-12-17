@@ -224,7 +224,7 @@ export function SessionPicker() {
 										<button
 											type="button"
 											onClick={() => void takeOver(s)}
-											disabled={busy}
+											disabled={busy || live}
 											className={cn(
 												"group flex flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm",
 												"hover:bg-paper-3/60 disabled:opacity-60",

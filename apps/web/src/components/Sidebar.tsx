@@ -236,7 +236,7 @@ export function Sidebar() {
 						active={row.id === activeId}
 						liveExternal={live}
 						onClick={() =>
-							isExternal ? selectSession(row.id) : void handleTakeOver(row.path)
+							isExternal ? selectSession(row.id) : !live ? void handleTakeOver(row.path) : undefined
 						}
 						onWatch={isExternal ? undefined : () => void handleWatch(row.path)}
 						onTakeOver={() => void handleTakeOver(row.path)}

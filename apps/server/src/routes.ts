@@ -352,7 +352,10 @@ export function buildRouter(
 		if (!fs.existsSync(filePath)) {
 			return c.json({ error: "session file not found" }, 404);
 		}
-		const guard = liveGuardError(bridge, id);
+		// Deck-owned active handle — the deck itself holds the lease, so the
+		// external-ownership guard must not apply. Anything else (tailer-backed,
+		// or not loaded in this deck) — guard it. Mirrors the rename/delete guards.
+		const guard = handle && !handle.isResumed ? undefined : liveGuardError(bridge, id);
 		if (guard) return c.json({ error: guard, code: "session-live" }, 409);
 		const result = archiveSessionFile(filePath);
 		if (result.error || !result.archivedTo) {

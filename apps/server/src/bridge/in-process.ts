@@ -244,8 +244,20 @@ export class InProcessAgentBridge implements AgentBridge {
 			const report = probeSessionLeases(ids);
 			const held = new Set(report.held.filter((id) => ids.includes(id)));
 			const unknown = new Set(report.unknown);
+			// The deck holds the lease for every session it owns — that is not
+			// external ownership, and decorating it `live` would lie. Exclude
+			// deck-owned active handles from the held set.
+			const deckOwned = new Set(
+				[...this.active.entries()]
+					.filter(([, entry]) => !entry.handle.isResumed)
+					.map(([id]) => id),
+			);
 			for (const s of summaries) {
 				if (!s.id || unknown.has(s.id)) continue; // undeterminable — leave undefined
+				if (deckOwned.has(s.id)) {
+					s.live = false;
+					continue;
+				}
 				s.live = held.has(s.id);
 			}
 		}
