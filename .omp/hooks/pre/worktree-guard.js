@@ -16,8 +16,11 @@
 //     `readlink`, `diff`, `sed`), and `git worktree add` (the sanctioned way to
 //     create a worktree) — plus prod-stack inspection and lifecycle management:
 //     `docker`/`docker compose` `ps`/`inspect`/`images`/`top`/`logs` (no --follow)
-//     and `up`/`start`/`stop`/`restart`/`down` (no --build/--pull unless
-//     `--pull never`/`--volumes`) — everything else
+//     and `up`/`start`/`stop`/`restart`/`down` (`up`: no --build, `--pull`
+//     only as `--pull never`; `down`: no --volumes; `start`/`stop`/`restart`:
+//     no flag checks — those subcommands have no real forbidden flags).
+//     Bare `up` is allowed and pulls missing images. Unknown flags before the
+//     subcommand fail closed (never a bypass). Everything else
 //     (`config`/`build`/`pull`/`exec`/`run`/`system`/`rm`, …) stays blocked.
 //     Output redirects that write a file are forbidden.
 
@@ -45,7 +48,7 @@ const EDIT_TOOLS = new Set(["edit", "write", "ast_edit"]);
 // Remote/shared-state git actions that stay owner-gated even inside a worktree.
 const GIT_BLOCKED = new Set(["push"]);
 const STRICT_REASON_BODY =
-  "main checkout is read-only (strict mode): allowed — strictly read-only commands (git status/log/show/diff/rev-parse/describe/ls-files/blame/grep/ls-tree/for-each-ref/rev-list/show-ref/name-rev/shortlog/stash list/worktree list/worktree add/branch list-only/tag list-only/config --list|--get|--get-all|--get-regexp, fetch (refs-only)/merge --ff-only (fast-forward sync), gh pr view/checks/diff/status/list, gh issue list/view, gh auth status, gh repo view, gh search, gh run list/view, gh release view, gh label list, gh milestone list/view, gh workflow list/view, gh api GET-only, docker ps/inspect/images/top/logs (no --follow), docker compose ps/top/images/logs (no --follow) + up/start/stop/restart/down (no --build/--pull unless --pull never/--volumes), ls/find/grep/rg/cat/head/tail/wc/du/stat/pwd/tree/which/file/jq/sort/uniq/comm/cut/tr/nl/strings/date/seq/basename/realpath/readlink/diff/sed). Everything that might cause a file change → create a fresh .wt/<slug> worktree on a new branch (git worktree add .wt/<slug> -b <branch>) and do the change there — never in main.";
+  "main checkout is read-only (strict mode): allowed — strictly read-only commands (git status/log/show/diff/rev-parse/describe/ls-files/blame/grep/ls-tree/for-each-ref/rev-list/show-ref/name-rev/shortlog/stash list/worktree list/worktree add/branch list-only/tag list-only/config --list|--get|--get-all|--get-regexp, fetch (refs-only)/merge --ff-only (fast-forward sync), gh pr view/checks/diff/status/list, gh issue list/view, gh auth status, gh repo view, gh search, gh run list/view, gh release view, gh label list, gh milestone list/view, gh workflow list/view, gh api GET-only, docker ps/inspect/images/top/logs (no --follow), docker compose ps/inspect/top/images/logs (no --follow) + up/start/stop/restart/down (up: no --build, --pull only as --pull never; down: no --volumes), ls/find/grep/rg/cat/head/tail/wc/du/stat/pwd/tree/which/file/jq/sort/uniq/comm/cut/tr/nl/strings/date/seq/basename/realpath/readlink/diff/sed). Everything that might cause a file change → create a fresh .wt/<slug> worktree on a new branch (git worktree add .wt/<slug> -b <branch>) and do the change there — never in main.";
 
 const WORKTREE_REASON_BODY =
   "PLAN.md (Phase 2 worktree-only rule): main is read-only — no commits/pushes/non-fast-forward merges to main (fast-forward syncs allowed). Work in a .wt/<slug> worktree; ask the owner before touching the dirty main.";
