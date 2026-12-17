@@ -16,8 +16,9 @@
 //     `readlink`, `diff`, `sed`), and `git worktree add` (the sanctioned way to
 //     create a worktree) — plus prod-stack inspection and lifecycle management:
 //     `docker`/`docker compose` `ps`/`inspect`/`images`/`top`/`logs` (no --follow)
-//     and `up`/`start`/`stop`/`restart`/`down` (no --build/--pull/--volumes) —
-//     everything else (`config`/`build`/`pull`/`exec`/`run`/`system`/`rm`, …) stays blocked.
+//     and `up`/`start`/`stop`/`restart`/`down` (no --build/--pull unless
+//     `--pull never`/`--volumes`) — everything else
+//     (`config`/`build`/`pull`/`exec`/`run`/`system`/`rm`, …) stays blocked.
 //     Output redirects that write a file are forbidden.
 
 //     Read-only commands are never prompted.
@@ -44,7 +45,7 @@ const EDIT_TOOLS = new Set(["edit", "write", "ast_edit"]);
 // Remote/shared-state git actions that stay owner-gated even inside a worktree.
 const GIT_BLOCKED = new Set(["push"]);
 const STRICT_REASON_BODY =
-  "main checkout is read-only (strict mode): allowed — strictly read-only commands (git status/log/show/diff/rev-parse/describe/ls-files/blame/grep/ls-tree/for-each-ref/rev-list/show-ref/name-rev/shortlog/stash list/worktree list/worktree add/branch list-only/tag list-only/config --list|--get|--get-all|--get-regexp, fetch (refs-only)/merge --ff-only (fast-forward sync), gh pr view/checks/diff/status/list, gh issue list/view, gh auth status, gh repo view, gh search, gh run list/view, gh release view, gh label list, gh milestone list/view, gh workflow list/view, gh api GET-only, docker ps/inspect/images/top/logs (no --follow), docker compose ps/top/images/logs (no --follow) + up/start/stop/restart/down (no --build/--pull/--volumes), ls/find/grep/rg/cat/head/tail/wc/du/stat/pwd/tree/which/file/jq/sort/uniq/comm/cut/tr/nl/strings/date/seq/basename/realpath/readlink/diff/sed). Everything that might cause a file change → create a fresh .wt/<slug> worktree on a new branch (git worktree add .wt/<slug> -b <branch>) and do the change there — never in main.";
+  "main checkout is read-only (strict mode): allowed — strictly read-only commands (git status/log/show/diff/rev-parse/describe/ls-files/blame/grep/ls-tree/for-each-ref/rev-list/show-ref/name-rev/shortlog/stash list/worktree list/worktree add/branch list-only/tag list-only/config --list|--get|--get-all|--get-regexp, fetch (refs-only)/merge --ff-only (fast-forward sync), gh pr view/checks/diff/status/list, gh issue list/view, gh auth status, gh repo view, gh search, gh run list/view, gh release view, gh label list, gh milestone list/view, gh workflow list/view, gh api GET-only, docker ps/inspect/images/top/logs (no --follow), docker compose ps/top/images/logs (no --follow) + up/start/stop/restart/down (no --build/--pull unless --pull never/--volumes), ls/find/grep/rg/cat/head/tail/wc/du/stat/pwd/tree/which/file/jq/sort/uniq/comm/cut/tr/nl/strings/date/seq/basename/realpath/readlink/diff/sed). Everything that might cause a file change → create a fresh .wt/<slug> worktree on a new branch (git worktree add .wt/<slug> -b <branch>) and do the change there — never in main.";
 
 const WORKTREE_REASON_BODY =
   "PLAN.md (Phase 2 worktree-only rule): main is read-only — no commits/pushes/non-fast-forward merges to main (fast-forward syncs allowed). Work in a .wt/<slug> worktree; ask the owner before touching the dirty main.";
@@ -472,9 +473,13 @@ function isAllowedGhCommand(sub1, sub2, tokens) {
 // docker/compose allowlist (strict mode): prod-stack inspection + lifecycle.
 const DOCKER_SUB_READ_ONLY = new Set(["ps", "inspect", "images", "top", "logs"]);
 const DOCKER_SUB_LIFECYCLE = new Set(["up", "start", "stop", "restart", "down"]);
-// Flag → consumes the following token as its value before the subcommand is scanned.
+// Flags that consume the following token as their value (documented docker
+// global flags + documented compose value flags). pflag parses both forms
+// (`--flag value` and `--flag=value`); `=value` embedded tokens are consumed
+// as a single token.
 const DOCKER_VALUE_FLAGS = new Set([
-  "-f", "--file", "-p", "--project-name", "-c", "--project-directory", "--env-file",
+  "-f", "--file", "-p", "--project-name", "-c", "--context", "--project-directory",
+  "--env-file", "--config", "--host", "--log-level", "--tlscacert", "--tlscert", "--tlskey",
 ]);
 
 // Tokens after the binary name. Returns whether the invocation is allowed.
@@ -484,7 +489,13 @@ function isAllowedDockerCommand(tokens) {
   if (rest[0] === "compose") rest = rest.slice(1); // `docker compose ...`
   while (rest.length) {
     const t = rest[0];
-    if (DOCKER_VALUE_FLAGS.has(t)) { rest = rest.slice(2); continue; }
+    if (typeof t !== "string") return false;
+    const flag = t.split("=")[0];
+    if (DOCKER_VALUE_FLAGS.has(flag)) {
+      const embedded = t.includes("=");
+      if (!embedded && rest.length < 2) return false; // missing value -> fail closed
+      rest = rest.slice(embedded ? 1 : 2); continue;
+    }
     if (t.startsWith("-")) { rest = rest.slice(1); continue; } // bare flag
     break;
   }
@@ -492,9 +503,25 @@ function isAllowedDockerCommand(tokens) {
   if (!sub) return false;
   const args = rest.slice(1);
   if (!DOCKER_SUB_READ_ONLY.has(sub) && !DOCKER_SUB_LIFECYCLE.has(sub)) return false;
-  if (sub === "logs" && args.some((t) => t === "-f" || t === "--follow")) return false;
-  if (sub === "up" && args.some((t) => t === "--build" || t === "--pull")) return false;
-  if (sub === "down" && args.some((t) => t === "-v" || t === "--volumes")) return false;
+
+  // pflag parses `--flag=value` and `--flag value` identically; match on the
+  // flag name with any `=value` suffix stripped.
+  const hasFlag = (name) => args.some((t) => String(t).split("=")[0] === name);
+
+  if (sub === "logs" && (hasFlag("-f") || hasFlag("--follow"))) return false;
+  if (sub === "up") {
+    if (hasFlag("--build")) return false;
+    // --pull accepts "missing"|"always"|"never"|"build"; only "never" keeps
+    // the prod stack pull-free. A missing value is malformed -> blocked.
+    const idx = args.findIndex((t) => String(t).split("=")[0] === "--pull");
+    if (idx > -1) {
+      const tok = String(args[idx]);
+      const embedded = tok.includes("=");
+      const value = embedded ? tok.slice(tok.indexOf("=") + 1) : args[idx + 1];
+      if (value !== "never") return false;
+    }
+  }
+  if (sub === "down" && (hasFlag("-v") || hasFlag("--volumes"))) return false;
   return true;
 }
 
