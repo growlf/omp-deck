@@ -2,6 +2,8 @@ import {
 	createAgentSession,
 	ModelRegistry,
 	SessionManager,
+	isSessionLeaseHeld,
+	probeSessionLeases,
 	settings as ompSettings,
 	type AgentSession,
 } from "@oh-my-pi/pi-coding-agent";
@@ -37,7 +39,7 @@ import type {
 
 import path from "node:path";
 import { statSync } from "node:fs";
-import { isRecentlyModified, readJsonlEntries, readJsonlHeader, tailJsonl } from "../jsonl-tailer.ts";
+import { readJsonlEntries, readJsonlHeader, tailJsonl } from "../jsonl-tailer.ts";
 
 import { logger } from "../log.ts";
 import { getDeckModelRegistry } from "../auth-singleton.ts";
@@ -56,6 +58,7 @@ import type {
 	SessionHandle,
 	SlashDispatchResult,
 } from "./types.ts";
+import { SessionLiveError } from "./types.ts";
 
 const log = logger("bridge:in-process");
 
@@ -172,13 +175,15 @@ export class InProcessAgentBridge implements AgentBridge {
 		const existing = this.active.get(sessionId);
 		if (existing?.handle.isResumed) {
 			if (opts.external === true) return existing.handle; // already live-tailed — no-op resume
-			throw new Error(`session ${sessionId} is already tailed as an external read-only session — stop the external process or resume with external: true`);
+			// Take-over request: allowed only once the external process freed the file.
+			if (isSessionLeaseHeld(sessionId) === true) throw new SessionLiveError(sessionId);
+			await existing.handle.dispose();
+		} else if (existing) {
+			await existing.handle.dispose();
 		}
-		if (existing) await existing.handle.dispose();
-		if (opts.external !== true && isRecentlyModified(filePath)) {
-			throw new Error(
-				`session file was modified within the last 2 minutes — it may be owned by an external process; resume with external: true (read-only)`,
-			);
+		if (opts.external !== true && isSessionLeaseHeld(sessionId) === true) {
+			// Another process owns this session right now — refuse to fork it.
+			throw new SessionLiveError(sessionId);
 		}
 		if (opts.external === true) {
 			const cwd = header.cwd ?? process.cwd();
@@ -223,11 +228,40 @@ export class InProcessAgentBridge implements AgentBridge {
 		return this.active.get(sessionId)?.handle;
 	}
 
+	sessionLeaseHeld(sessionId: string): boolean | null {
+		return isSessionLeaseHeld(sessionId);
+	}
+
 	async listSessions(opts: { cwd?: string }): Promise<SessionSummary[]> {
 		const raw = opts.cwd
 			? await SessionManager.list(opts.cwd)
 			: await SessionManager.listAll();
-		return raw.map((r) => summarize(r));
+		const summaries = raw.map((r) => summarize(r));
+		// Honest ownership signal: the kernel file-lease probe, not the mtime.
+		// Only sessions with a real id can be leased.
+		const ids = summaries.map((s) => s.id).filter((id) => id.length > 0);
+		if (ids.length > 0) {
+			const report = probeSessionLeases(ids);
+			const held = new Set(report.held.filter((id) => ids.includes(id)));
+			const unknown = new Set(report.unknown);
+			// The deck holds the lease for every session it owns — that is not
+			// external ownership, and decorating it `live` would lie. Exclude
+			// deck-owned active handles from the held set.
+			const deckOwned = new Set(
+				[...this.active.entries()]
+					.filter(([, entry]) => !entry.handle.isResumed)
+					.map(([id]) => id),
+			);
+			for (const s of summaries) {
+				if (!s.id || unknown.has(s.id)) continue; // undeterminable — leave undefined
+				if (deckOwned.has(s.id)) {
+					s.live = false;
+					continue;
+				}
+				s.live = held.has(s.id);
+			}
+		}
+		return summaries;
 	}
 
 	private ensureModelRegistry(): Promise<ModelRegistry> {

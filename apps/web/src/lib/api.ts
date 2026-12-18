@@ -25,6 +25,25 @@ export interface DraftSnapshot {
 
 const BASE = "/api";
 
+/** Machine-readable HTTP error — carries the server's error payload. */
+export class ApiError extends Error {
+	readonly status: number;
+	readonly code: string | undefined;
+	readonly payload: string;
+	constructor(status: number, path: string, payload: string) {
+		super(`HTTP ${status} ${path}: ${payload}`);
+		this.name = "ApiError";
+		this.status = status;
+		try {
+			const parsed = JSON.parse(payload) as { code?: unknown; error?: unknown };
+			if (typeof parsed.code === "string") this.code = parsed.code;
+		} catch {
+			// non-JSON error body — leave code undefined
+		}
+		this.payload = payload;
+	}
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(`${BASE}${path}`, {
 		...init,
@@ -40,7 +59,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 		} catch {
 			body = "(unreadable body)";
 		}
-		throw new Error(`HTTP ${res.status} ${path}: ${body}`);
+		throw new ApiError(res.status, path, body);
 	}
 	return (await res.json()) as T;
 }
@@ -144,5 +163,9 @@ export const api = {
 			method: "POST",
 			body: JSON.stringify({}),
 		});
+	},
+	/** Honest lease status for one session — `live` is null when the probe can't determine it. */
+	sessionLease(id: string): Promise<{ live: boolean | null }> {
+		return request(`/sessions/${encodeURIComponent(id)}/lease`);
 	},
 };

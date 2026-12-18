@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Archive, Plus, RefreshCw } from "lucide-react";
+import { Archive, Plus, RefreshCw, Eye, LogIn } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { cn, shortPath } from "@/lib/utils";
 
@@ -17,6 +17,7 @@ export function Sidebar() {
 	const refreshSessions = useStore((s) => s.refreshSessions);
 	const refreshWorkspaces = useStore((s) => s.refreshWorkspaces);
 	const createSession = useStore((s) => s.createSession);
+	const takeOverSession = useStore((s) => s.takeOverSession);
 	const archiveSession = useStore((s) => s.archiveSession);
 	const selectSession = useStore((s) => s.selectSession);
 	const worktrees = useStore((s) => s.worktrees);
@@ -43,6 +44,12 @@ export function Sidebar() {
 		return sessions.filter((s) => samePath(s.cwd, filterCwd));
 	}, [sessions, filterCwd]);
 
+	const liveById = useMemo(() => {
+		const m = new Map<string, boolean | undefined>();
+		for (const s of sessions) m.set(s.id, s.live);
+		return m;
+	}, [sessions]);
+
 	async function handleNew(): Promise<void> {
 		setCreating(true);
 		try {
@@ -55,13 +62,27 @@ export function Sidebar() {
 		}
 	}
 
-	async function handleResume(p: string, external?: boolean): Promise<void> {
+	async function handleTakeOver(p: string): Promise<void> {
+		if (!p) return;
 		setCreating(true);
 		try {
-			await createSession({ cwd: cwdInUse, resumeFromPath: p, ...(external ? { external: true } : {}) });
+			await takeOverSession({ cwd: cwdInUse, resumeFromPath: p });
 		} catch (err) {
 			console.error(err);
-			alert(`Failed to resume: ${String(err)}`);
+			alert(`Failed to take over session: ${String(err)}`);
+		} finally {
+			setCreating(false);
+		}
+	}
+
+	async function handleWatch(p: string): Promise<void> {
+		if (!p) return;
+		setCreating(true);
+		try {
+			await createSession({ cwd: cwdInUse, resumeFromPath: p, external: true });
+		} catch (err) {
+			console.error(err);
+			alert(`Failed to watch session: ${String(err)}`);
 		} finally {
 			setCreating(false);
 		}
@@ -201,18 +222,28 @@ export function Sidebar() {
 					<div className="my-2 mx-2 border-t border-line" />
 				) : null}
 
-			{persisted.map((row) => (
-				<SessionRow
-					key={row.id}
-					title={row.title || formatSessionId(row.id)}
-					subtitle={`${shortPath(row.cwd, 26)} · ${row.messageCount}m`}
-					meta={formatRelative(row.updatedAt || row.createdAt)}
-					ext={row.external === true}
-					onArchive={() => void handleArchive(row.id)}
-					active={row.id === activeId}
-					onClick={() => void handleResume(row.path, row.external === true)}
-				/>
-			))}
+			{persisted.map((row) => {
+				const isExternal = row.external === true;
+				const live = liveById.get(row.id) === true;
+				return (
+					<SessionRow
+						key={row.id}
+						title={row.title || formatSessionId(row.id)}
+						subtitle={`${shortPath(row.cwd, 26)} · ${row.messageCount}m`}
+						meta={formatRelative(row.updatedAt || row.createdAt)}
+						ext={isExternal}
+						onArchive={() => void handleArchive(row.id)}
+						active={row.id === activeId}
+						liveExternal={live}
+						onClick={() =>
+							isExternal ? selectSession(row.id) : !live ? void handleTakeOver(row.path) : undefined
+						}
+						onWatch={isExternal ? undefined : () => void handleWatch(row.path)}
+						onTakeOver={() => void handleTakeOver(row.path)}
+						takeOverDisabled={live}
+					/>
+				);
+			})}
 
 				{filtered.length === 0 && liveSessions.length === 0 && persisted.length === 0 ? (
 					<div className="px-3 py-6 text-center font-mono text-2xs text-ink-3">
@@ -232,7 +263,11 @@ function SessionRow({
 	live,
 	planMode,
 	ext,
+	liveExternal,
 	onArchive,
+	onWatch,
+	onTakeOver,
+	takeOverDisabled,
 	onClick,
 }: {
 	title: string;
@@ -242,7 +277,11 @@ function SessionRow({
 	live?: boolean;
 	planMode?: boolean;
 	ext?: boolean;
+	liveExternal?: boolean;
 	onArchive?: () => void;
+	onWatch?: () => void;
+	onTakeOver?: () => void;
+	takeOverDisabled?: boolean;
 	onClick: () => void;
 }) {
 	return (
@@ -269,6 +308,14 @@ function SessionRow({
 						ext
 					</span>
 				) : null}
+				{liveExternal ? (
+					<span
+						className="shrink-0 rounded border border-accent/50 bg-accent/10 px-1 py-px font-mono text-[10px] uppercase tracking-meta text-accent"
+						title="Owned by a live external omp process"
+					>
+						live
+					</span>
+				) : null}
 				{planMode ? (
 					<span
 						className="ml-auto shrink-0 rounded border border-thinking/40 bg-thinking/10 px-1 py-px font-mono text-[10px] uppercase tracking-meta text-thinking"
@@ -283,9 +330,46 @@ function SessionRow({
 					{subtitle}
 				</div>
 			) : null}
-			{meta || onArchive ? (
+			{meta || onArchive || onWatch || onTakeOver ? (
 				<div className="flex items-center gap-2 pl-3 font-mono text-2xs text-ink-4">
 					<span className="truncate">{meta}</span>
+					<span className="ml-auto flex shrink-0 items-center gap-1.5">
+						{onTakeOver ? (
+							<button
+								type="button"
+								aria-label="Take over"
+								title={
+									takeOverDisabled
+										? "Session is live — take over once the external process exits"
+										: "Take over — own the session deck-side (deck-owned)"
+								}
+								disabled={takeOverDisabled}
+								onClick={(e) => {
+									e.stopPropagation();
+									onTakeOver();
+								}}
+								className="flex items-center gap-1 rounded border border-line px-1.5 py-px text-2xs text-ink-3 transition-colors hover:border-line-strong hover:text-ink disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink-3"
+							>
+								<LogIn className="h-3 w-3" />
+								Take over
+							</button>
+						) : null}
+						{onWatch ? (
+							<button
+								type="button"
+								aria-label="Watch"
+								title="Watch read-only — tail the session without taking ownership"
+								onClick={(e) => {
+									e.stopPropagation();
+									onWatch();
+								}}
+								className="flex items-center gap-1 rounded border border-line px-1.5 py-px text-2xs text-ink-3 transition-colors hover:border-line-strong hover:text-ink"
+							>
+								<Eye className="h-3 w-3" />
+								Watch
+							</button>
+						) : null}
+					</span>
 					{onArchive ? (
 						<span
 							role="button"
