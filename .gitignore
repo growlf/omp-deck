@@ -110,3 +110,9 @@ apps/web/ssl/
 .pi/
 PLAN.md
 SESSION-LOG.md
+
+# Playwright E2E scratch (global-setup output, storageState, temp DB)
+e2e/.tmp/
+
+# Playwright test artifact scratch (traces, error context — failed runs only)
+test-results/

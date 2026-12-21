@@ -141,3 +141,39 @@ jobs:
 
       - name: docker build (dev image)
         run: docker build -f Dockerfile.dev -t omp-deck-dev:ci .
+
+  # ─── Paired-test E2E suite (Playwright) ──────────────────────────────────
+  #
+  # Browser-level paired tests for the web UI: login, gated API, /tasks and
+  # /inbox creation flows (see docs/plans/2026-12-20-paired-test-rollout.md).
+  #
+  # NON-BLOCKING, like the docker/dev-compose jobs: it exercises the real
+  # server + built web dist and is a new job — the matrix gates above stay
+  # the merge gates. Browser (headless chromium) is downloaded on demand.
+  e2e:
+    name: Playwright E2E (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: bun install (frozen)
+        run: bun install --frozen-lockfile
+
+      - name: web build (dist served by the E2E server)
+        run: bun --cwd apps/web run build
+
+      - name: playwright chromium
+        run: npx playwright install --only-shell chromium
+
+      - name: E2E suite
+        run: bun run test:e2e

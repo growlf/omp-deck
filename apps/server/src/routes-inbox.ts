@@ -10,6 +10,11 @@ import type {
 
 import { createInbox, deleteInbox, getInbox, listInbox, updateInbox } from "./db/inbox.ts";
 import { createTask, getDefaultState, getState } from "./db/tasks.ts";
+import { logger } from "./log.ts";
+import type { RoutinesRunner } from "./routines-runner.ts";
+import { dispatchEvent } from "./routines/events.ts";
+
+const log = logger("routes:inbox");
 
 const KINDS: ReadonlySet<InboxKind> = new Set([
 	"email",
@@ -20,7 +25,7 @@ const KINDS: ReadonlySet<InboxKind> = new Set([
 	"capture",
 ]);
 
-export function buildInboxRouter(): Hono {
+export function buildInboxRouter(runner: RoutinesRunner): Hono {
 	const app = new Hono();
 
 	app.get("/inbox", (c) => {
@@ -41,12 +46,17 @@ export function buildInboxRouter(): Hono {
 			return c.json({ error: "invalid json" }, 400);
 		}
 		if (!body.title || !body.kind) return c.json({ error: "title and kind required" }, 400);
+		let item;
 		try {
-			const item = createInbox(body);
-			return c.json(item, 201);
+			item = createInbox(body);
 		} catch (err) {
 			return c.json({ error: String(err) }, 400);
 		}
+		void dispatchEvent(
+			{ source: "deck_inbox", type: "created", inbox_id: item.id, kind: item.kind, title: item.title },
+			runner,
+		).catch((err: unknown) => log.warn(`deck_inbox dispatch failed: ${String(err)}`));
+		return c.json(item, 201);
 	});
 
 	app.get("/inbox/:id", (c) => {

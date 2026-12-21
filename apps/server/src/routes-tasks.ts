@@ -19,6 +19,8 @@ import type {
 
 import { logger } from "./log.ts";
 import { broadcastBus } from "./broadcast-bus.ts";
+import type { RoutinesRunner } from "./routines-runner.ts";
+import { dispatchEvent } from "./routines/events.ts";
 import {
 	createState,
 	createTask,
@@ -40,7 +42,7 @@ function notifyTasksChanged(): void {
 	broadcastBus.broadcast({ type: "tasks_changed" });
 }
 
-export function buildTasksRouter(): Hono {
+export function buildTasksRouter(runner: RoutinesRunner): Hono {
 	const app = new Hono();
 
 	// ─── Tasks ─────────────────────────────────────────────────────────────
@@ -63,14 +65,19 @@ export function buildTasksRouter(): Hono {
 		if (!body.title || typeof body.title !== "string") {
 			return c.json({ error: "title is required" }, 400);
 		}
+		let task;
 		try {
-			const task = createTask(body);
-			notifyTasksChanged();
-			return c.json(task, 201);
+			task = createTask(body);
 		} catch (err) {
 			log.error(`createTask failed`, err);
 			return c.json({ error: String(err) }, 400);
 		}
+		notifyTasksChanged();
+		void dispatchEvent(
+			{ source: "deck_task", type: "created", task_id: task.id, title: task.title },
+			runner,
+		).catch((err: unknown) => log.warn(`deck_task dispatch failed: ${String(err)}`));
+		return c.json(task, 201);
 	});
 
 	app.get("/tasks/:id", (c) => {

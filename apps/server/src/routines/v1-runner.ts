@@ -57,6 +57,14 @@ export interface V1RunHandle {
 	finished: Promise<{ status: "success" | "failed" | "aborted"; abortReason?: AbortReason }>;
 }
 
+/** Payload handed to `onFinalize` when the run lands — consumed by event dispatch. */
+export interface V1FinalizeData {
+	status: "success" | "failed" | "aborted";
+	abortReason?: AbortReason;
+	endedAtIso: string;
+	durationMs: number;
+}
+
 /**
  * Parse a routine's `specYaml` into a typed RoutineSpec. Returns null if
  * the routine isn't V1 or the YAML is malformed (caller logs + aborts run).
@@ -80,6 +88,18 @@ export async function runV1Pipeline(input: {
 	abortSignal: AbortSignal;
 	defaultCwd: string;
 	/**
+	 * Wall-clock cap for the whole run. When it fires, the run is aborted
+	 * with `abortReason: "timeout"` (a step-level abort is the same signal
+	 * path). Default: `spec.budget.max_duration_secs` (if set) or 10 minutes.
+	 * Injectable for tests.
+	 */
+	capMs?: number;
+	/**
+	 * Called once, right after the routine_run_finished broadcast — the
+	 * hook the event dispatcher uses to fire `routine_finished`. Not awaited.
+	 */
+	onFinalize?: (data: V1FinalizeData) => void;
+	/**
 	 * Per-run sandbox root for `agent` steps. The runner creates
 	 * `<agentSandboxRoot>/<runId>/` lazily on the first `agent` step and uses
 	 * it as the cwd for that step's `omp -p` child process. Keeps agent steps
@@ -89,6 +109,21 @@ export async function runV1Pipeline(input: {
 	agentSandboxRoot: string;
 }): Promise<{ status: "success" | "failed" | "aborted"; abortReason?: AbortReason }> {
 	const { routine, spec, runId, triggerKind, triggerPayload, abortSignal, defaultCwd, agentSandboxRoot } = input;
+	const capMs = input.capMs ?? (spec.budget?.max_duration_secs ? spec.budget.max_duration_secs * 1000 : 10 * 60_000);
+	const onFinalize = input.onFinalize;
+	const capController = new AbortController();
+	let abortCause: "outer" | "cap" | undefined;
+	const capTimer = setTimeout(() => {
+		if (abortCause === undefined) abortCause = "cap";
+		capController.abort();
+	}, capMs);
+	capTimer.unref?.();
+	const onOuterAbort = () => {
+		if (abortCause === undefined) abortCause = "outer";
+		capController.abort();
+	};
+	abortSignal.addEventListener("abort", onOuterAbort, { once: true });
+	const signal = capController.signal;
 	const startedAt = new Date();
 	const startedAtIso = startedAt.toISOString();
 	const startedMs = Date.now();
@@ -142,8 +177,8 @@ export async function runV1Pipeline(input: {
 	};
 
 	for (let i = 0; i < spec.steps.length; i++) {
-		if (abortSignal.aborted) {
-			abortReason = "cancelled";
+		if (signal.aborted) {
+			abortReason = abortCause === "cap" ? "timeout" : "cancelled";
 			break;
 		}
 		const step = spec.steps[i];
@@ -206,7 +241,7 @@ export async function runV1Pipeline(input: {
 				startedAt: new Date().toISOString(),
 			});
 
-			const result = await dispatchStep(step, context, abortSignal, defaultCwd, stepCwd, runId, routine.id, ensureAgentSandbox);
+			const result = await dispatchStep(step, context, signal, defaultCwd, stepCwd, runId, routine.id, ensureAgentSandbox);
 			lastResult = result;
 			finishStepRun(stepRunId, {
 				status: result.status,
@@ -249,7 +284,7 @@ export async function runV1Pipeline(input: {
 					backoff === "exponential" ? Math.pow(2, attempt - 1) : attempt,
 					maxDelaySecs,
 				);
-				await sleep(delaySecs * 1000, abortSignal);
+				await sleep(delaySecs * 1000, signal);
 			}
 		}
 
@@ -286,7 +321,9 @@ export async function runV1Pipeline(input: {
 			const afterRetry = step.retry?.after_retry ?? "abort";
 			const effective = onFailure === "retry" ? afterRetry : onFailure;
 			if (effective === "abort" || finalResult.status === "aborted") {
-				abortReason = finalResult.status === "aborted" ? "cancelled" : "failure";
+				abortReason = finalResult.status === "aborted"
+					? (abortCause === "cap" ? "timeout" : "cancelled")
+					: "failure";
 				break;
 			}
 			// continue: fall through to next step
@@ -346,6 +383,9 @@ export async function runV1Pipeline(input: {
 		});
 	}
 
+	clearTimeout(capTimer);
+	abortSignal.removeEventListener("abort", onOuterAbort);
+
 	broadcast({
 		type: "routine_run_finished",
 		runId,
@@ -354,6 +394,13 @@ export async function runV1Pipeline(input: {
 		endedAt: endedAtIso,
 		durationMs: Date.now() - startedMs,
 		totalCostMicros: budget.totalCostMicros,
+	});
+
+	onFinalize?.({
+		status: finalStatus,
+		abortReason,
+		endedAtIso,
+		durationMs: Date.now() - startedMs,
 	});
 
 	return abortReason ? { status: finalStatus, abortReason } : { status: finalStatus };
