@@ -65,9 +65,9 @@ the repo (`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked
 
 ---
 
-## Current State (as of 2026-12-19)
+## Current State (as of 2026-12-21)
 
-- **Version:** 0.6.1 (from Shreyans13 fork) — direct-install conversion in flight on `deck-server` (uncommitted working tree, 12 modified + 7 untracked, no push/PR yet)
+- **Version:** 0.6.1 (from Shreyans13 fork) — direct-install conversion SHIPPED on `deck-server` (6 commits, 58 files, +5465/−590, working tree clean, PR #32 OPEN, not merged)
 - **Base:** `mcbarlowe/omp-deck@ea2a34f` + Shreyans13's v0.6.0/v0.6.1 changes
 - **Running on:** direct install — Bun server + SPA on 127.0.0.1:8788 (no Vite), state in `~/.omp-deck/`; server live on https://192.168.42.104:8788 (gate ON)
 - **Dev stack:** direct host-side `bun run dev` (server + Vite on 5173, same agent home — nothing isolated) — the optional dev-in-container variant (`docker-compose.dev.yml`, 8789/5174) remains

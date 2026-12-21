@@ -1,6 +1,6 @@
 # Paired-test rollout — every feature gets at least one test that proves it works
 
-Status: **plan — agreed, not yet shipped** (2026-12-20). Both layers are designed and validated (Wave 1 research + Wave 2 validation, 2026-12-20); no test files land until the owner signs off. This file is the source of truth for the work; the tests it describes land after sign-off.
+Status: **SHIPPED** (2026-12-21). Layer A (bun test, ~14 files, ~200 tests) and Layer B (Playwright E2E, 3 specs, 7/7 green) are committed on `deck-server` in group C (`0488ce1d69`), PR #32 OPEN. The durable rule lives in `~/.omp/agent/AGENTS.md` (line ~60). This file remains the source of truth for the design; the tests it describes are no longer pending.
 
 Related: `docs/plans/2026-12-19-deck-server-handoff.md` (deck-server branch state + packaging rule), `docs/plans/two-way-tui-gui-bridge.md` (parallel plan, same pattern), `.github/workflows/ci.yml` (gates this rollout extends).
 
@@ -95,10 +95,10 @@ Services explicitly deferred: `bridge-supervisor.ts` + `bridge/in-process.ts` (r
 
 ## Packaging + sign-off (unchanged from handoff)
 
-- All work on `deck-server` jointly, uncommitted, 0 commits — **no PR/merge/push without explicit owner sign-off**. Sign-off happens after the work is fully tested; then the existing PR flow (PR → review → fix → merge → local main sync) is owner-directed.
-- The uncommitted deck-server working tree (event-trigger + restart-recovery) is not swept into or rebased around this work.
+- All work on `deck-server` jointly — committed (6 commits, PR #32 OPEN). Sign-off gates merge; merge + local main sync remain owner-directed.
+- The deck-server working tree (event-trigger + restart-recovery + queue/notify fixes) is committed jointly on `deck-server` (group C, `0488ce1d69`), swept into PR #32 — it is NOT rebased around this work.
 - E2E is a CI job, **not** a gate change — it lands as a new non-blocking job and does not alter the existing typecheck/test/build gates.
 
 ## Deliverable
 
-`docs/plans/2026-12-20-paired-test-rollout.md` (this file). When sign-off lands, the work splits into two chunks: Layer A test files (~25-30), Layer B Playwright suite (~3-4 specs + config + globalSetup) — plus a CI e2e job (non-blocking-first).
+`docs/plans/2026-12-20-paired-test-rollout.md` (this file). Both chunks shipped in group C (`0488ce1d69`): Layer A tests (~14 files), Layer B Playwright suite (3 specs + config + globalSetup), plus the non-blocking CI e2e job.

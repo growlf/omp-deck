@@ -28,7 +28,7 @@ Companion to [deck-server-direct-install.md](./deck-server-direct-install.md) (t
 ## The plan (phases executed 2026-12-19)
 
 ### Phase 0 — Preconditions
-- [x] Repo on branch `deck-server` (uncommitted working-tree work — runs from the tree; **not merged**, not "the path to the merged product" by accident).
+- [x] Repo on branch `deck-server` (6 commits on top of `638c213` — conversion, bun pin, paired-test rollout + routines fixes, session-list P2, pre-existing hunks, CI web-build gate fix; PR #32 OPEN, **not merged**).
 - [x] Gates pass on this tree — `bun run typecheck` PASS (4 workspaces); `bun test` PASS (526+ pass, 0 fail); `bun run build` PASS (bun 1.3.13 in this environment rejected the space-form `--cwd`; CI pins 1.3.14).
 - [x] Nothing was running on 8788/5173 (verified).
 
@@ -64,7 +64,7 @@ setsid nohup node bin/omp-deck.mjs >> ~/.omp-deck/server.log 2>&1 </dev/null &
 
 ## Known gotchas
 
-- **The direct path runs the uncommitted working-tree code.** The launcher/shim/docs/CI/guard changes in this branch are not merged. The runbook does not bypass that.
+- **The direct path runs the committed `deck-server` code** (6 commits, PR #32 OPEN). The launcher/shim/docs/CI/guard changes in this branch are not merged yet. The runbook does not bypass that.
 - **The managed `.env` is intentionally empty of secrets.** The password currently lives in the compose-only repo `.env`; carrying it is a deliberate step, not a side effect — and it is not taken (owner accepted the LAN bind as-is).
 - **The uploads root does not exist yet** (`~/.omp-deck/uploads/` absent). The server creates it on first write — verify after the first upload or after a restart.
 - **Session traffic**: existing `~/.omp/agent/sessions/` (the host tree) is untouched and loads directly — the whole point of the direct path (same home as the CLI, one process tree).
