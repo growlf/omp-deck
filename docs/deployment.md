@@ -1,6 +1,6 @@
 # Deployment
 
-omp-deck ships with an **opt-in authentication gate**. Set `OMP_DECK_AUTH_PASSWORD` and the server serves a sign-in page on `/login`, a signed session cookie on success, and no session creation, command execution, uploads or static content behind the gate until the cookie is valid. Unset, the gate is off and the server serves everything — do not expose an unauthenticated instance beyond loopback without something else in front (Tailscale, an SSH tunnel, or a reverse proxy with its own auth). The default compose file binds loopback (`127.0.0.1`, host networking — no `ports:` section); to expose it beyond loopback you set `OMP_DECK_HOST` in `.env` **and** set `OMP_DECK_AUTH_PASSWORD` (or front it with an authenticating proxy). Either way, don't expose an unauthenticated instance beyond loopback.
+omp-deck ships with an **opt-in authentication gate**. Set `OMP_DECK_AUTH_PASSWORD` and the server serves a sign-in page on `/login`, a signed session cookie on success, and no session creation, command execution, uploads or static content behind the gate until the cookie is valid. Unset, the gate is off and the server serves everything — do not expose an unauthenticated instance beyond loopback without something else in front (Tailscale, an SSH tunnel, or a reverse proxy with its own auth). The default setup binds loopback (`OMP_DECK_HOST` defaults to `127.0.0.1`); to expose it beyond loopback you set `OMP_DECK_HOST` **and** set `OMP_DECK_AUTH_PASSWORD` (or front it with an authenticating proxy). Either way, don't expose an unauthenticated instance beyond loopback.
 
 ## Patterns
 
@@ -8,19 +8,19 @@ omp-deck ships with an **opt-in authentication gate**. Set `OMP_DECK_AUTH_PASSWO
 - [Bind choices](#bind-choices)
 - [Tailscale-gated (recommended)](#tailscale-gated-recommended)
 - [SSH tunnel](#ssh-tunnel)
-- [Docker](#docker)
+- [Docker (optional)](#docker-optional)
 - [Hardening checklist](#hardening-checklist)
 
 ## Authentication (optional gate)
 
-Set `OMP_DECK_AUTH_PASSWORD` in `.env` (compose-level) or in the container
-environment. With it set:
+Set `OMP_DECK_AUTH_PASSWORD` in the process environment, or in the managed `.env` (Settings → Env, or `<dataDir>/.env`). With it set:
 
 - The sign-in page at `/login` is the only public path besides `/api/health`
   — a single shared password, one form, no accounts or usernames
   (single-user self-hosted app). `/api/health` is a minimal public probe
   (`ok`/`version`/`uptimeSecs`, no host paths or process identity) for the
-  compose healthcheck.
+  launcher's health check and, if you use the container path, for the compose
+  healthcheck.
 - A successful login issues a signed session cookie
   (`omp-deck-session`, `Path=/`, `HttpOnly`, `SameSite=Strict`, `Max-Age=12h`,
   `Secure` when TLS is in play). The cookie carries only an expiry timestamp
@@ -31,17 +31,17 @@ environment. With it set:
 - Failed logins are rate-limited (5 failures in a 5-minute window → 5-minute
   lock) and logged to the audit log. The limiter is shared across all
   callers — a LAN neighbor who repeatedly fails login can lock out the
-  legitimate user (it resets on restart anyway). The `/api/health` route is
-  what the compose healthcheck probes — it stays public with a deliberately
-  minimal payload.
+  legitimate user (it resets on restart anyway). The `/api/health` route is what the launcher probes after a start — it stays
+  public with a deliberately minimal payload.
 - Login failures, lockouts, successes, command submissions, session
   create/resume and routine triggers are appended to
   `<dir of OMP_DECK_DB_PATH>/session-audit.log` (JSONL, `mode 0600`, 10 MiB
   retention — newest lines kept, trimmed on write (at most once per minute)).
   Never the password, the cookie, or raw tokens — only `action`, `path`, and
   a short `detail`. Note the audit log lives where the SQLite database does
-  (`<dir of OMP_DECK_DB_PATH>`), not in `OMP_DECK_DATA_DIR` — they coincide
-  in the compose setup, which points both at `/data/omp-deck`.
+  (`<dir of OMP_DECK_DB_PATH>`), not in `OMP_DECK_DATA_DIR` — they coincide in the direct install
+  (`<dataDir>/.env` and `<dataDir>/deck.db`, both in the data dir) and in the
+  compose setup (both at `/data/omp-deck`).
 - The gate runs at the HTTP edge (the Bun server), so it covers the API and
   the WebSocket path — opening a session or firing a command from any client
   goes through it. The web half (Vite, port 5173) is a separate process, so
@@ -51,9 +51,9 @@ environment. With it set:
   a non-loopback bind — treat that warning as a stop sign.
 
 ```sh
-# In .env (compose-level):
+# In the process environment, or in the managed .env:
 OMP_DECK_AUTH_PASSWORD=<pick-a-strong-password>
-docker compose up -d --build
+bash Start-OMP-Deck.sh stop; bash Start-OMP-Deck.sh   # restart
 ```
 
 ## Bind choices
@@ -64,8 +64,8 @@ docker compose up -d --build
 | LAN interface (e.g. `10.0.0.5`) | The deck is reachable on your private network only. | **Requires a gate or a fronting proxy.** Anyone on the LAN can attempt login; rate limiting and the audit log make that visible. Still prefer loopback + tailnet or a proxy if you don't want LAN exposure. |
 | `0.0.0.0` (every interface) | The deck is reachable on every interface — LAN, Wi-Fi, WAN — if a public path exists. | **Only with a gate or a fronting proxy.** Without `OMP_DECK_AUTH_PASSWORD` (or an authenticating reverse proxy in front), a network neighbor can drive sessions and commands. The server logs a loud warning at boot in that state. |
 
-The default compose file now binds `127.0.0.1` (loopback-only). To expose
-beyond loopback, set `OMP_DECK_HOST` in `.env` **and** set
+The default setup binds `127.0.0.1` (loopback-only). To expose
+beyond loopback, set `OMP_DECK_HOST` **and** set
 `OMP_DECK_AUTH_PASSWORD` (or front it with a proxy that enforces auth) — the
 choice is explicit, never a silent default.
 
@@ -75,10 +75,10 @@ Bind the deck to loopback. Tailscale Serve exposes it to your tailnet over
 HTTPS with mTLS-style identity.
 
 ```sh
-# The default compose file binds loopback-only — OMP_DECK_HOST=127.0.0.1
+# The default setup binds loopback-only — OMP_DECK_HOST=127.0.0.1
 # (set OMP_DECK_HOST to a LAN interface only with OMP_DECK_AUTH_PASSWORD set,
 # or with an authenticating proxy in front)
-docker compose up -d --build
+bash Start-OMP-Deck.sh
 
 # Then on the same host:
 tailscale serve --bg --https=443 http://127.0.0.1:8788
@@ -108,10 +108,10 @@ If you don't run Tailscale on the host:
 
 ```sh
 # On the deck host:
-# The default compose file binds loopback — OMP_DECK_HOST=127.0.0.1.
+# The default setup binds loopback — OMP_DECK_HOST=127.0.0.1.
 # Set OMP_DECK_HOST to a LAN interface only with OMP_DECK_AUTH_PASSWORD set
 # (or with an authenticating proxy in front).
-docker compose up -d --build
+bash Start-OMP-Deck.sh
 
 # On your local box:
 ssh -L 8788:127.0.0.1:8788 user@deck-host
@@ -127,7 +127,9 @@ Host deck-host
   LocalForward 8788 127.0.0.1:8788
 ```
 
-## Docker
+## Docker (optional)
+
+The direct install (`bash Start-OMP-Deck.sh`, `bin/omp-deck.mjs`) is the default and the only path documented as recommended. The container files below ship as an explicit, optional alternative — they are not the default and are not mentioned as the main path.
 
 A `Dockerfile` and `docker-compose.yml` ship in the repo root. The image builds the server and web from source and runs both — the server on `8788` and the web UI (Vite) on `5173` (host networking — no `ports:` section; the default compose file binds `127.0.0.1`, override in `.env`).
 
@@ -155,7 +157,7 @@ and provider keys) and the SSL cert dir (read-only).
 Compose:
 
 ```sh
-docker compose up -d --build
+bash Start-OMP-Deck.sh start prod
 ```
 
 The compose file runs host networking (no `ports:` section) and bind-mounts the owner's home (RW at the same path — the deck is a web-reflection of the CLI: agent config, sessions, skills, projects, documents, the kb — everything the CLI can see), `./data` (managed state) and `./apps/web/ssl` (read-only) — never named volumes, never a piecewise list. Override the host paths via `.env` (gitignored; see `.env.example` — compose-level vars such as `OMP_DECK_HOST_HOME` / `OMP_DECK_DATA` / `OMP_DECK_SSL_DIR_HOST`). Sit Tailscale on top of the host port — same recipe as above.
@@ -178,7 +180,7 @@ Before exposing the deck on a network anyone else can reach:
 - [ ] Set `OMP_DECK_AUTH_PASSWORD` (the built-in gate) or front with Tailscale
       Serve, an SSH tunnel, or a reverse proxy that enforces auth if you
       expose the deck beyond the host.
-- [ ] The default compose file binds `127.0.0.1` — if you exposed the deck,
+- [ ] The default setup binds `127.0.0.1` — if you exposed the deck,
       confirm the intended interface with `ss -tlnp` or `netstat`.
 - [ ] Provider API keys live in env vars (via shell profile or the deck's
       managed `.env`) — never committed in the repo or shipped in an image.
@@ -201,7 +203,7 @@ The deck embeds the omp SDK as a workspace dep. To pull a newer SDK:
 ```sh
 bun update @oh-my-pi/pi-coding-agent
 bun run typecheck
-docker compose up -d --build   # rebuild the image and restart the container
+bash Start-OMP-Deck.sh stop; bash Start-OMP-Deck.sh   # restart (direct install)
 ```
 
 That re-runs the build and restarts the deck.

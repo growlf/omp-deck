@@ -13,9 +13,11 @@ How to update your install, what changed, what might break, and how to roll back
 
 ## The general upgrade procedure
 
-omp-deck never auto-updates, never migrates your data without your explicit say-so, and never replaces user-edited files. Upgrades are an explicit `npm` (or `git pull`) action you take, followed by a deck restart.
+omp-deck never auto-updates, never migrates your data without your explicit say-so, and never replaces user-edited files. Upgrades are an explicit `git pull` + `bun install` action you take, followed by a deck restart. (Docker is an optional alternative — see the container section below.)
 
 ### If you installed via npm
+
+> **Not available yet** — `omp-deck` is not published on npm (`npm view omp-deck` 404s). If you somehow have a locally built global install, the command is still:
 
 ```sh
 npm install -g omp-deck@latest
@@ -25,7 +27,7 @@ omp-deck
 
 That's it. The deck:
 
-- Re-uses your existing data dir (deck.db, managed `.env`, uploads, onboarding flag) — `./data/` in the compose deployment, `~/.config/omp-deck/` in the npm flow on macOS/Linux (override `OMP_DECK_DATA_DIR` / `%LOCALAPPDATA%\omp-deck` on Windows).
+- Re-uses your existing data dir (deck.db, managed `.env`, uploads, onboarding flag) — in the direct install that's `~/.omp-deck/` on all platforms (override `OMP_DECK_DATA_DIR`). The direct-install shim sets `OMP_DECK_DATA_DIR` explicitly, so the fallback only applies to bare runs; it matches `bin/omp-deck.mjs` and `apps/server/src/env-store.ts`.
 - Re-uses your existing `~/.omp/agent/` (auth credentials, sessions, skills, extensions).
 - Applies any new SQLite migrations on first boot — idempotent, additive only (we never drop columns).
 - Picks up any new starter skills / extensions only if the user hasn't already created a file by the same name (we don't overwrite).
@@ -33,28 +35,51 @@ That's it. The deck:
 To check what version you have running:
 
 ```sh
-npm list -g omp-deck
-# or hit the local health endpoint:
+# via the local health endpoint (plain HTTP by default; -k https once you generate certs):
 curl http://127.0.0.1:8788/api/health
+
+# or, once the npm package ships:
+npm list -g omp-deck
 ```
 
-### If you installed from source (dev container)
+### If you installed from source (direct install)
+
+The default path — the deck runs as a Bun process on this machine, no
+container:
+
+```sh
+cd /path/to/your/omp-deck/checkout
+bash Start-OMP-Deck.sh stop          # stop the running deck (kills the pidfile pid)
+git fetch origin
+git pull                              # or git checkout v<x>.<y>.<z>
+bun install                           # refreshes the workspace lockfile/manifest
+bash Start-OMP-Deck.sh                # start again; ~/.omp-deck copies persist
+```
+
+If you're skipping a major version, also run a typecheck first — it's
+idempotent and catches any local divergence before booting:
+
+```sh
+bun run typecheck
+```
+
+### If you used Docker (optional)
+
+The container path stays available — it is not the default. We don't publish
+an `:latest` image — rebuild from a fresh checkout instead. Your bind-mounted
+data dir (`./data/` + the owner's `$HOME` RW mount) is preserved:
 
 ```sh
 cd /path/to/your/omp-deck/checkout
 git fetch origin
-git checkout v0.6.0   # or the version you're targeting
-bash Start-OMP-Deck.sh   # rebuild + restart the dev container; ./.deck-dev copies persist
-# workspace lockfile/manifest changes apply via the rebuild; the bind mount
-# already carries the new sources
+git pull
+docker compose up -d --build
 ```
 
-If you're skipping a major version, also run a typecheck once inside the
-container (`docker compose -f docker-compose.yml -f docker-compose.dev.yml exec omp-deck bun run typecheck`) to catch any local divergence before booting.
-
-### If you used Docker
-
-Pull the new image tag (we don't yet publish a `:latest` — pin to the version you want) and restart the container. Your bind-mounted data dir is preserved.
+Or just the launcher: `bash Start-OMP-Deck.sh start prod` — it does the
+same rebuild and restart. The dev stack (`bash Start-OMP-Deck.sh start dev`)
+is likewise optional; see [the README](../README.md#from-source) for what it
+does.
 
 ---
 
@@ -78,8 +103,8 @@ Released 2026-05-29. See [CHANGELOG.md](../CHANGELOG.md#060--2026-05-29--first-r
 
 Nothing required. But if you want to:
 
-- **Try the new onboarding wizard yourself** (after settling silently), navigate manually to the web UI (`http://127.0.0.1:5173/onboarding` in the compose deployment; `http://127.0.0.1:8788/onboarding` in the npm flow). The "Skip setup" link in the top right exits without changes.
-- **Get the wizard back for a real first-run test**, delete `<dataDir>/onboarding.json` (default location: `./data/onboarding.json` for the compose deployment — see override `OMP_DECK_DATA` — or `~/.config/omp-deck/onboarding.json` on macOS/Linux, `%LOCALAPPDATA%\omp-deck\onboarding.json` on Windows in the npm flow) AND make sure your seed welcome task (T-1) is still in backlog AND you have zero persisted sessions. Then refresh.
+- **Try the new onboarding wizard yourself** (after settling silently), navigate manually to the web UI (`http://127.0.0.1:8788/onboarding` in the direct install — `https://` once you generate certs; `https://127.0.0.1:5173/onboarding` in the optional container prod path). The "Skip setup" link in the top right exits without changes.
+- **Get the wizard back for a real first-run test**, delete `<dataDir>/onboarding.json` (default location: `~/.omp-deck/onboarding.json` for the direct install — see override `OMP_DECK_DATA_DIR`; `./data/onboarding.json` for the optional container prod path) AND make sure your seed welcome task (T-1) is still in backlog AND you have zero persisted sessions. Then refresh.
 
 #### What did NOT change
 
@@ -102,12 +127,17 @@ If you were running the deck via the pre-0.5.0 Docker image, **rebuild your imag
 If a new version breaks something for you, downgrade to the previous one and file an issue.
 
 ```sh
-# npm install
-npm install -g omp-deck@0.5.0
-
-# from source (dev container)
+# direct install (default)
+bash Start-OMP-Deck.sh stop
 git checkout v0.5.0
-bash Start-OMP-Deck.sh   # rebuild + restart the dev container
+bun install
+bash Start-OMP-Deck.sh
+
+# container prod (optional) — rebuild + restart:
+# git checkout v0.5.0 && docker compose up -d --build
+
+# if you ever have an npm install (once the package ships):
+npm install -g omp-deck@0.5.0
 ```
 
 **SQLite migrations are forward-only.** Rolling back the package doesn't roll back the schema. In practice this hasn't caused user-visible problems because every migration we ship is additive (adding columns or tables, never removing or renaming), so an older deck just ignores the newer fields. If you're worried, snapshot `<dataDir>/deck.db` before upgrading.
@@ -121,7 +151,7 @@ For the onboarding flag specifically (introduced in 0.6.0): an older deck will i
 If an upgrade broke something for you:
 
 1. Roll back to the previous version (see above) so you're unblocked.
-2. File an issue at <https://github.com/bjb2/omp-deck/issues> with:
+2. File an issue at <https://github.com/growlf/omp-deck/issues> with:
    - the version you came from + version you went to
    - your OS + Bun version (`bun --version`)
    - the relevant log excerpt (`<dataDir>/server.log` if you have one, or the terminal where the deck is running)

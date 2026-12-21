@@ -24,14 +24,11 @@ export interface ManagedEnvFile {
 }
 
 export function getDataDir(): string {
+	// One rule everywhere, same as bin/omp-deck.mjs and the launcher:
+	// OMP_DECK_DATA_DIR (trimmed), else ~/.omp-deck.
 	const explicit = process.env.OMP_DECK_DATA_DIR?.trim();
 	if (explicit) return path.resolve(explicit);
-	if (process.platform === "win32") {
-		const local = process.env.LOCALAPPDATA?.trim() || path.join(os.homedir(), "AppData", "Local");
-		return path.join(local, "omp-deck");
-	}
-	const xdg = process.env.XDG_CONFIG_HOME?.trim();
-	return path.join(xdg ? path.resolve(xdg) : path.join(os.homedir(), ".config"), "omp-deck");
+	return path.join(os.homedir(), ".omp-deck");
 }
 
 export function getManagedEnvPath(): string {
@@ -53,11 +50,18 @@ export function readManagedEnvFile(filePath = getManagedEnvPath()): ManagedEnvFi
 	return { path: filePath, values, lines };
 }
 
-/** Load deck-managed env into process.env without overriding the launching shell. */
+/**
+ * Load deck-managed env into process.env without overriding the launching shell.
+ *
+ * A blank shell value (unset or empty/whitespace) counts as unset: compose and
+ * host shells both export empty strings for unset vars, and an empty credential
+ * is not a valid value. This keeps the managed .env (Settings → Env) able to
+ * fill any key the launching shell never supplied a real value for.
+ */
 export function loadManagedEnvIntoProcess(): void {
 	const file = readManagedEnvFile();
 	for (const [key, value] of file.values) {
-		if (process.env[key] === undefined) {
+		if (process.env[key] === undefined || process.env[key]!.trim() === "") {
 			process.env[key] = value;
 			MANAGED_ENV_KEYS_LOADED.add(key);
 		}
@@ -74,7 +78,9 @@ export function loadManagedEnvIntoProcess(): void {
 export function applyManagedEnvUpdatesToProcess(updates: Record<string, string | null>): string[] {
 	const propagated: string[] = [];
 	for (const [key, value] of Object.entries(updates)) {
-		const ownedByManaged = MANAGED_ENV_KEYS_LOADED.has(key) || process.env[key] === undefined;
+		const shellValue = process.env[key];
+		const ownedByManaged =
+			MANAGED_ENV_KEYS_LOADED.has(key) || shellValue === undefined || shellValue!.trim() === "";
 		if (!ownedByManaged) continue;
 		if (value === null) {
 			delete process.env[key];

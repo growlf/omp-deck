@@ -1,47 +1,31 @@
-// Project-level: worktree-only guard — strict main-checkout read-only + edit guard.
+// Project-level: branch guard — editing happens only on a branch other than 'main'.
 //
-// Strict mode (effective CWD is NOT a `.wt`/<slug> path — the main checkout):
-//   - Shell-like tools (bash/sh/shell/exec/eval): allow ONLY strictly read-only
-//     commands — git output-only subcommands (status/log/show/diff/rev-parse/
-//     describe/ls-files/blame/grep/ls-tree/for-each-ref/rev-list/show-ref/
-//     name-rev/shortlog/stash list/worktree list/worktree add/branch (list-only)/
-//     tag (list-only)/config (--list/--get/--get-all/--get-regexp)/fetch (refs-only)/
-//     merge --ff-only (fast-forward sync)), read-only gh
-//     subcommands (pr view/checks/diff/status/list, issue list/view, auth status,
-//     repo view, search, run list/view, release view, label list, milestone
-//     list/view, workflow list/view, api GET-only), read-only unix commands
-//     (`ls`, `find`, `grep`, `rg`, `cat`, `head`, `tail`, `wc`, `du`,
-//     `stat`, `pwd`, `tree`, `which`, `file`, `jq`, `sort`, `uniq`, `comm`,
-//     `cut`, `tr`, `nl`, `strings`, `date`, `seq`, `basename`, `realpath`,
-//     `readlink`, `diff`, `sed`), and `git worktree add` (the sanctioned way to
-//     create a worktree). Output redirects that write a file are forbidden.
-//     Read-only commands are never prompted.
-//     Anything that might cause a file change → blocked with a worktree-creation
-//     directive (never an owner prompt).
-//   - File-mutation tools (edit/write/ast_edit): the target must not resolve to a
-//     file inside the repo root. A .wt worktree or an outside-repo path is allowed.
-//   - A determined change attempt on main is answered with a directive: create a
-//     fresh `.wt/<slug>` worktree on a new branch and do the change there.
+// The only gate: the git branch of the containing checkout. Worktree location
+// is irrelevant — a .wt/<slug> worktree is NOT required.
+//   - File-mutation tools (edit/write/ast_edit): the target's containing
+//     repo checkout must be on a branch other than 'main'. Outside any repo →
+//     allowed.
+//   - Shell-like tools (bash/sh/shell/exec/eval): file-writing redirects on
+//     'main' (a shell-side edit) are blocked; everything else is allowed.
 //
-// Worktree mode (effective CWD IS a `.wt`/<slug> path):
-//   - All changes inside the worktree are allowed: git commit/branch/stash/
-//     reset/merge/rebase/checkout/switch/worktree/tag/fetch/pull, gh pr create
-//     (with a note), and file mutations anywhere — the main checkout stays off-limits.
-//   - Only remote/shared-state ops are owner-gated: `git push` and `gh pr merge`.
+// Remote/shared-state ops stay owner-gated on ANY branch — `git push` and
+// `gh pr merge` (owner prompt, fail closed otherwise). `gh pr create` is
+// allowed with a note.
 //
 // Never crashes the session: the handler is wrapped in try/catch, and any
 // uncertainty about the tool shape, CWD or the target path returns null
-// (no opinion — allow). Determined ops fail closed: strict-mode file changes
-// are blocked with a worktree-creation directive (never an owner prompt);
-// worktree-mode shared-state ops are owner-gated.
+// (no opinion — allow). Determined main-branch edits are blocked (fail closed,
+// never an owner prompt); shared-state ops are owner-gated.
+import { execSync } from "node:child_process";
+
 const SHELL_LIKE = new Set(["bash", "sh", "shell", "exec", "eval"]);
 const EDIT_TOOLS = new Set(["edit", "write", "ast_edit"]);
-// Remote/shared-state git actions that stay owner-gated even inside a worktree.
+// Remote/shared-state git actions that stay owner-gated even on a non-main branch.
 const GIT_BLOCKED = new Set(["push"]);
-const STRICT_REASON_BODY =
-  "main checkout is read-only (strict mode): allowed — strictly read-only commands (git status/log/show/diff/rev-parse/describe/ls-files/blame/grep/ls-tree/for-each-ref/rev-list/show-ref/name-rev/shortlog/stash list/worktree list/worktree add/branch list-only/tag list-only/config --list|--get|--get-all|--get-regexp, fetch (refs-only)/merge --ff-only (fast-forward sync), gh pr view/checks/diff/status/list, gh issue list/view, gh auth status, gh repo view, gh search, gh run list/view, gh release view, gh label list, gh milestone list/view, gh workflow list/view, gh api GET-only, ls/find/grep/rg/cat/head/tail/wc/du/stat/pwd/tree/which/file/jq/sort/uniq/comm/cut/tr/nl/strings/date/seq/basename/realpath/readlink/diff/sed). Everything that might cause a file change → create a fresh .wt/<slug> worktree on a new branch (git worktree add .wt/<slug> -b <branch>) and do the change there — never in main.";
-const WORKTREE_REASON_BODY =
-  "PLAN.md (Phase 2 worktree-only rule): main is read-only — no commits/pushes/non-fast-forward merges to main (fast-forward syncs allowed). Work in a .wt/<slug> worktree; ask the owner before touching the dirty main.";
+const BRANCH_BLOCK_REASON =
+  "editing on branch 'main' is not allowed — switch to a branch other than 'main' first (git switch -c <branch>). The guard gates on the branch only; worktree location is irrelevant.";
+const SHARED_STATE_REASON =
+  "This change is not allowed without the owner's explicit go-ahead — remote/shared-state ops (git push, gh pr merge) never auto-merge.";
 
 function basename(p) {
   const s = String(p || "");
@@ -154,23 +138,45 @@ function resolvePath(base, target) {
   }
 }
 
-// CWD rule: a `.wt` path segment means this is a sanctioned worktree.
-function isWorktreePath(p) {
-  if (!p) return false;
-  return String(p).split(/[\\/]+/).includes(".wt");
+// Absolute directory holding a path (file or dir). Both separators handled.
+function dirnameOf(p) {
+  const s = String(p || "");
+  const i = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
+  return i === -1 ? "." : s.slice(0, i);
 }
 
-// Repo root for a session CWD: a .wt/<slug> checkout lives two levels below
-// the repo root; the primary checkout IS the root.
-function repoRootFor(cwd) {
-  if (!cwd) return null;
-  if (isWorktreePath(cwd)) return resolvePath(cwd, "../..");
-  return cwd;
+// Repo root containing an absolute directory, via git. Null when the dir is not
+// in a repo or git is unavailable — outside any repo is not a repo concern.
+function repoRootAt(dir) {
+  if (!dir) return null;
+  try {
+    const out = execSync("git rev-parse --show-toplevel", {
+      cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
+    });
+    const top = String(out).trim();
+    return top || null;
+  } catch { return null; }
+}
+
+// Current branch of the checkout at `dir` (null when detached/unknown —
+// unknown → allow). Memoized per-handler-invocation via `memo`.
+function branchAt(dir, memo) {
+  if (!dir) return null;
+  const key = String(dir);
+  if (memo && memo.has(key)) return memo.get(key);
+  let branch = null;
+  try {
+    const out = execSync("git branch --show-current", {
+      cwd: key, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
+    });
+    branch = String(out).trim() || null;
+  } catch { branch = null; }
+  if (memo) memo.set(key, branch);
+  return branch;
 }
 
 // Walk a git invocation's tokens (after the command name). Returns the
-// subcommand, the optional nested subcommand (e.g. `worktree list`), and
-// the optional -C <dir> override.
+// action (e.g. `status`) and the optional -C <dir> override.
 function parseGitInvocation(tokens) {
   let i = 0;
   let overrideDir = null;
@@ -188,8 +194,7 @@ function parseGitInvocation(tokens) {
     break;
   }
   const action = tokens[i] || null;
-  const nested = tokens[i + 1] || null;
-  return { action, nested, overrideDir };
+  return { action, overrideDir };
 }
 
 function parseGhInvocation(tokens) {
@@ -244,17 +249,10 @@ function editTargets(input) {
   return [];
 }
 
-function isInsideRepo(target, repoRoot) {
-  if (!target || !repoRoot) return false;
-  const t = String(target).replace(/\\/g, "/");
-  const r = String(repoRoot).replace(/\\/g, "/").replace(/\/+$/, "");
-  return t === r || t.startsWith(r + "/");
-}
-
 // Block (or prompt when a UI is available) a determined destructive op.
 // Fails closed: if the prompt is unavailable or fails, the op is blocked.
 async function gateDestructive(ctx, what, target, command, extraReason) {
-  const reason = `${what} blocked (CWD: ${target}). ${extraReason || WORKTREE_REASON_BODY}`;
+  const reason = `${what} blocked (CWD: ${target}). ${extraReason || SHARED_STATE_REASON}`;
   if (ctx && ctx.hasUI === true && ctx.ui && typeof ctx.ui.confirm === "function") {
     try {
       const ok = await ctx.ui.confirm(
@@ -269,15 +267,14 @@ async function gateDestructive(ctx, what, target, command, extraReason) {
   return { block: true, reason };
 }
 
-// Strict main-checkout block: blocked outright with a worktree-creation
-// directive — never an owner prompt (read-only must just work; changes
-// must happen in a worktree).
+// Main-branch block: blocked outright with a branch-switch directive —
+// never an owner prompt (editing on main is not allowed).
 function blockStrict(what, target, extraReason) {
-  const reason = `${what} blocked (CWD: ${target}). ${extraReason || STRICT_REASON_BODY}`;
+  const reason = `${what} blocked (CWD: ${target}). ${extraReason || BRANCH_BLOCK_REASON}`;
   return { block: true, reason };
 }
 
-// Output redirects that WRITE A FILE → block in strict mode. Allowed:
+// Output redirects that WRITE A FILE → block on the main branch. Allowed:
 // fd-duplication redirects (`2>&1`, `>&2`, `>&-`) and redirecting to /dev/null
 // (output discarded — no file change). Input redirects (`<`) are fine — a read.
 function hasOutputRedirect(segment) {
@@ -323,145 +320,6 @@ function hasOutputRedirect(segment) {
   return false;
 }
 
-// Read-only non-git command names allowed in strict mode.
-const READ_ONLY_CMDS = new Set([
-  "ls", "find", "grep", "rg", "cat", "head", "tail", "wc", "du", "stat",
-  "pwd", "tree", "which", "file", "jq", "sort", "uniq", "comm", "cut",
-  "tr", "nl", "strings", "date", "seq", "basename", "realpath", "readlink",
-  "diff", "sed", "echo",
-]);
-
-// Commands that must not appear (or have flags stripped) in strict mode.
-function isAllowedReadOnlyCommand(head, tokens) {
-  if (!READ_ONLY_CMDS.has(head)) return false;
-  if (head === "sed") {
-    // In-place edits are forbidden — nothing else is.
-    if (tokens.some((t) => t === "-i" || t.startsWith("-i.") || t.startsWith("--in-place"))) return false;
-    return true;
-  }
-  if (head === "find") {
-    // -exec/-ok/-delete/-fprintf/-fls/-fprint* write or remove; -print* is fine.
-    if (tokens.some((t) =>
-      t.startsWith("-exec") || t.startsWith("--exec") ||
-      t.startsWith("-ok") || t.startsWith("--ok") ||
-      t.startsWith("-delete") || t.startsWith("--delete") ||
-      t.startsWith("-fls") || t.startsWith("--fls") ||
-      t.startsWith("-fprint") || t.startsWith("--fprint")
-    )) return false;
-    return true;
-  }
-  if (head === "sort" || head === "uniq" || head === "comm") {
-    // -o/--output writes a file.
-    if (tokens.some((t) => t === "-o" || t === "-O" || t.startsWith("--output"))) return false;
-    return true;
-  }
-  if (head === "diff") {
-    // -o/--output writes a file.
-    if (tokens.some((t) => t === "-o" || t === "-O" || t.startsWith("--output"))) return false;
-    return true;
-  }
-  if (head === "tail") {
-    // -f/--follow never exits.
-    if (tokens.some((t) => t === "-f" || t.startsWith("--follow"))) return false;
-    return true;
-  }
-  return true;
-}
-
-// git subcommands allowed read-only in strict mode. `branch`, `tag` and `config`
-// have flag-sensitive rules; everything else listed is output-only to stdout.
-function isAllowedGitCommand(action, nested, tokens) {
-  // Output-redirect tokens (e.g. `2>&1`) are fd-duplications, not flags or
-  // positional arguments — drop them before the flag-sensitive rules scan.
-  const eff = tokens.filter((t) => !t.includes(">"));
-  if (action === "worktree") return nested === "list" || nested === "add";
-  if (action === "stash") return nested === "list";
-  if (action === "branch") {
-    // bare `git branch` / `--list` / `--show-current` etc: no mutating flags,
-    // no positional args (positional args would create or move a branch).
-    for (const t of eff) {
-      if (t === "-c" || t === "--copy" || t === "-d" || t === "-D" || t.startsWith("--delete") ||
-          t === "-f" || t === "--force" || t === "-m" || t === "-M" || t.startsWith("--move") ||
-          t === "-r" || t === "-u" || t === "--unset-upstream" || t.startsWith("--create")) return false;
-      if (!t.startsWith("-")) return false; // positional arg → creates/moves
-    }
-    return true;
-  }
-  if (action === "tag") {
-    // bare `git tag` / `--list`: no mutating flags, no positional args.
-    for (const t of eff) {
-      if (t === "-a" || t === "-m" || t === "-d" || t === "-f" || t.startsWith("--delete") ||
-          t.startsWith("--message") || t.startsWith("--force") || t.startsWith("--create") ||
-          t.startsWith("--annotate")) return false;
-      if (!t.startsWith("-")) return false; // positional arg → creates
-    }
-    return true;
-  }
-  if (action === "config") {
-    // only output-reads: --list/--get/--get-all/--get-regexp. No mutating flags.
-    const read = ["--list", "--get", "--get-all", "--get-regexp"];
-    const mutators = ["--set", "--unset", "--unset-all", "--add", "--replace-all",
-      "--rename-section", "--remove-section", "--unset-config", "--edit"];
-    for (const t of eff) {
-      if (mutators.some((m) => t === m || t.startsWith(m + "="))) return false;
-    }
-    return eff.some((t) => read.includes(t));
-  }
-  if (action === "diff") {
-    for (const t of eff) {
-      if (t === "-o" || t === "-O" || t.startsWith("--output")) return false;
-    }
-    return true;
-  }
-  if (action === "fetch") return true; // refs-only; never touches the working tree
-  if (action === "merge") {
-    // Fast-forward syncs only: `git merge --ff-only <refspec>` into the main
-    // checkout — never a merge with mutating flags or extra refspecs.
-    for (const t of eff) {
-      if (t === "--ff-only" || t === "-q" || t === "--quiet" || t === "--no-edit" ||
-          t === "--no-log" || t === "--stat" || t === "--no-stat" || t === "--verbose") continue;
-      if (t.startsWith("-")) return false; // unknown flag → fail closed
-    }
-    const positionals = eff.filter((t) => !t.startsWith("-"));
-    return eff.includes("--ff-only") && positionals.length === 1;
-  }
-  if (action === "status" || action === "log" || action === "show" || action === "rev-parse" ||
-      action === "describe" || action === "ls-files" || action === "blame" || action === "grep" ||
-      action === "ls-tree" || action === "for-each-ref" || action === "rev-list" ||
-      action === "show-ref" || action === "name-rev" || action === "shortlog") return true;
-  return false;
-}
-
-// Read-only gh subcommands allowed in strict mode. `api` is read-only only for
-// GET requests — no method/body/input flags.
-function isAllowedGhApi(tokens) {
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (t === "-X" || t === "--method") {
-      const v = tokens[i + 1];
-      if (v && !/^GET$/i.test(v)) return false;
-      continue;
-    }
-    if (t.startsWith("--method=") && !/^--method=GET$/i.test(t)) return false;
-    if (["-f", "--raw-field", "--field", "-F", "--input", "--body"].includes(t)) return false;
-  }
-  return true;
-}
-
-function isAllowedGhCommand(sub1, sub2, tokens) {
-  if (sub1 === "api") return isAllowedGhApi(tokens);
-  if (sub1 === "pr" && ["view", "checks", "diff", "status", "list"].includes(sub2)) return true;
-  if (sub1 === "issue" && ["list", "view"].includes(sub2)) return true;
-  if (sub1 === "auth" && sub2 === "status") return true;
-  if (sub1 === "repo" && sub2 === "view") return true;
-  if (sub1 === "search") return true;
-  if (sub1 === "run" && ["list", "view"].includes(sub2)) return true;
-  if (sub1 === "release" && sub2 === "view") return true;
-  if (sub1 === "label" && sub2 === "list") return true;
-  if (sub1 === "milestone" && ["list", "view"].includes(sub2)) return true;
-  if (sub1 === "workflow" && ["list", "view"].includes(sub2)) return true;
-  return false;
-}
 
 export default function (pi) {
   if (!pi || typeof pi.on !== "function") return;
@@ -475,20 +333,23 @@ export default function (pi) {
       if (EDIT_TOOLS.has(toolName)) {
         const sessionCwd = ctx && typeof ctx.cwd === "string" && ctx.cwd ? ctx.cwd : null;
         if (!sessionCwd) return null; // cannot determine CWD — allow
-        const repoRoot = repoRootFor(sessionCwd);
-        if (!repoRoot) return null;
+        const memo = new Map();
         for (const raw of editTargets(event.input)) {
           const target = resolvePath(sessionCwd, raw);
           if (!target) return null; // unresolvable — allow
-          if (isWorktreePath(target)) continue; // sanctioned worktree — allow
-          if (isInsideRepo(target, repoRoot)) {
+          // Containing repo of the target. Outside any repo → not a repo
+          // concern — allow.
+          const top = repoRootAt(target) || repoRootAt(dirnameOf(target));
+          if (!top) continue;
+          // THE gate: editing on branch 'main' is not allowed.
+          if (branchAt(top, memo) === "main") {
             return blockStrict(
               `${toolName} ${raw}`,
               target,
-              `Main checkout is read-only: ${raw} resolves inside the repo root (not a .wt worktree). Create a fresh .wt/<slug> worktree on a new branch (git worktree add .wt/<slug> -b <branch>) and do the change there — never in main.`
+              BRANCH_BLOCK_REASON
             );
           }
-          // Outside the repo — not a worktree-only concern — allow.
+          // Editing on a non-main branch (or unknown branch) — allow.
         }
         return null;
       }
@@ -505,14 +366,10 @@ export default function (pi) {
       // Walk the command segment by segment, tracking the effective CWD
       // (leading `cd <dir>` segments override the session CWD).
       let cwd = sessionCwd;
+      const memo = new Map();
       for (const seg of splitSegments(command)) {
         const tokens = tokenize(seg);
         if (!tokens.length) continue;
-
-        if (!isWorktreePath(cwd) && hasOutputRedirect(seg)) {
-          // Strict mode — no file writes via shell redirects.
-          return blockStrict(seg.trim(), cwd, STRICT_REASON_BODY);
-        }
 
         const head = basename(tokens[0]);
         if (head === "cd" || head === "pushd" || head === "popd") {
@@ -521,46 +378,47 @@ export default function (pi) {
           continue;
         }
 
+        // Effective CWD for this segment — a git -C override wins over the
+        // session/tracked cwd.
+        let effective = cwd;
+        let gitAction = null;
         if (head === "git") {
-          const { action, nested, overrideDir } = parseGitInvocation(tokens.slice(1));
-          const effective = overrideDir != null ? resolvePath(cwd, overrideDir) : cwd;
-          if (effective == null) return null; // cannot determine effective CWD — allow
+          const { action, overrideDir } = parseGitInvocation(tokens.slice(1));
+          gitAction = action;
+          if (overrideDir != null) effective = resolvePath(cwd, overrideDir);
+        }
+        if (effective == null) return null; // cannot determine effective CWD — allow
 
-          if (!isWorktreePath(effective)) {
-            // Strict mode — main checkout: read-only allowlist or block/prompt.
-            const isAllowed = action != null && isAllowedGitCommand(
-              action, nested, tokens.slice(2)
-            );
-            if (isAllowed) continue;
-            const what = action ? `git ${action}${nested ? " " + nested : ""}` : "git";
-            return blockStrict(what, effective, STRICT_REASON_BODY);
+        // MY gate: the branch of the effective CWD.
+        const branch = branchAt(effective, memo);
+
+        if (branch === "main") {
+          // Main branch — no shell-driven file writes (redirection = editing).
+          // Read-only shells are NOT gated on purpose: the one requirement is
+          // that editing happens off main.
+          if (hasOutputRedirect(seg)) {
+            return blockStrict(seg.trim(), effective, BRANCH_BLOCK_REASON);
           }
-          // Worktree mode: only remote/shared-state git ops are owner-gated; the rest allowed.
-          if (action && GIT_BLOCKED.has(action)) {
-            return await gateDestructive(ctx, `git ${action}`, effective, command);
+        }
+
+        // Non-gated shell paths: only remote/shared-state ops are owner-gated
+        // (regardless of branch).
+        if (head === "git") {
+          if (gitAction && GIT_BLOCKED.has(gitAction)) {
+            return await gateDestructive(ctx, `git ${gitAction}`, effective, command);
           }
           continue;
         }
-
         if (head === "gh") {
           const { sub1, sub2 } = parseGhInvocation(tokens.slice(1));
-          const effective = cwd;
-
-          if (!isWorktreePath(effective)) {
-            // Strict mode — main checkout: allowlist or block/prompt.
-            const isAllowed = isAllowedGhCommand(sub1, sub2, tokens.slice(1));
-            if (isAllowed) continue;
-            const what = sub1 && sub2 ? `gh ${sub1} ${sub2}` : "gh";
-            return blockStrict(what, effective, STRICT_REASON_BODY);
-          }
-          // Worktree mode: gh pr merge always blocked; gh pr create allowed with note.
+          // gh pr merge always owner-gated; gh pr create allowed with note.
           if (sub1 === "pr" && sub2 === "merge") {
             return await gateDestructive(
               ctx,
               "gh pr merge",
               effective || "(unknown)",
               command,
-              "gh pr merge is not allowed outside an explicit owner authorization. " + WORKTREE_REASON_BODY
+              "gh pr merge is not allowed outside an explicit owner authorization. " + SHARED_STATE_REASON
             );
           }
           if (sub1 === "pr" && sub2 === "create") {
@@ -571,14 +429,7 @@ export default function (pi) {
           }
           continue;
         }
-
-        // Non-git/gh shell command.
-        if (!isWorktreePath(cwd)) {
-          // Strict mode — read-only allowlist or block/prompt.
-          if (isAllowedReadOnlyCommand(head, tokens.slice(1))) continue;
-          return blockStrict(head, cwd, STRICT_REASON_BODY);
-        }
-        // Worktree mode — allow.
+        // Non-git/gh command — allow (outside a main-branch redirect).
       }
 
       return null;
