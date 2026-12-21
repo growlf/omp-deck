@@ -74,14 +74,19 @@ jobs:
 
   # ─── Linux container build + smoke test ───────────────────────────────────
   #
-  # Verifies the Dockerfile builds end-to-end and the runtime starts. Two
-  # real bugs were caught during local testing: workspace manifest list
+  # Verifies the Dockerfile builds end-to-end and the runtime starts. The
+  # direct install (bun + Start-OMP-Deck.sh) is the default path; this job
+  # is kept but NON-BLOCKING (continue-on-error) — the direct-install matrix
+  # is what gates merges.
+  #
+  # Two real bugs were caught during local testing: workspace manifest list
   # mismatch (missing telegram bridge) and Alpine/musl incompatibility with
   # `@oh-my-pi/pi-natives` glibc-only prebuilt `.node` binaries. This job
   # makes sure neither regresses silently.
   docker:
-    name: docker build + boot smoke
+    name: docker build + boot smoke (non-blocking)
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -129,10 +134,11 @@ jobs:
   # Validates the dev overlay: the merged docker-compose.dev.yml renders and
   # the dev image builds. Cheap and deterministic — the live dev loop itself
   # (bind mounts, host node_modules, ports 8789/5174) is runtime-only and
-  # stays out of CI.
+  # stays out of CI. Kept but NON-BLOCKING — the direct install is the default.
   dev-compose:
-    name: dev compose config + image build
+    name: dev compose config + image build (non-blocking)
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 

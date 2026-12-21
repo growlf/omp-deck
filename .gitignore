@@ -104,6 +104,9 @@ apps/web/ssl/
 /Pictures/
 
 # Machine-local / local-only artifacts (session hygiene + curated plan/log)
+# Handoff focus notes — machine-local, rendered into session start by the
+# session-start hook; never committed.
+/docs/plans/*handoff*.md
 .aiyama
 .aiyama-session.json
 .githooks/
