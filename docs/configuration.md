@@ -37,7 +37,7 @@ The same directory holds:
 
 The default path is a bun process on the host — no container. The repo ships two entry points:
 
-- `bin/omp-deck.mjs` — the foreground shim (`node bin/omp-deck.mjs`). It resolves the data dir (`OMP_DECK_DATA_DIR`, default `~/.omp-deck`), exports `OMP_DECK_DB_PATH`, `OMP_DECK_UPLOADS_ROOT`, `OMP_DECK_WEB_DIST` (the built SPA at `apps/web/dist` — built once with `bun --cwd apps/web run build`), `OMP_DECK_DEFAULT_CWD`, `OMP_DECK_STARTER_SKILLS_DIR`, `OMP_DECK_STARTER_EXTENSIONS_DIR`, and spawns `bun apps/server/src/index.ts`. It refuses to start without bun on PATH and prints an actionable message.
+- `bin/omp-deck.mjs` — the foreground shim (`node bin/omp-deck.mjs`). It resolves the data dir (`OMP_DECK_DATA_DIR`, default `~/.omp-deck`), exports `OMP_DECK_DB_PATH`, `OMP_DECK_UPLOADS_ROOT`, `OMP_DECK_WEB_DIST` (the built SPA at `apps/web/dist` — built once with `bun run build`), `OMP_DECK_DEFAULT_CWD`, `OMP_DECK_STARTER_SKILLS_DIR`, `OMP_DECK_STARTER_EXTENSIONS_DIR`, and spawns `bun apps/server/src/index.ts`. It refuses to start without bun on PATH and prints an actionable message.
 - `bash Start-OMP-Deck.sh` — the launcher: `start` (default) brings it up detached (log + pidfile in the data dir), `foreground` runs it in the terminal, `stop`/`status`/`logs` manage the detached process, `check` runs the preflight.
 
 - Ports: `8788` — server + web UI on one port (the server serves the built web bundle itself; **there is no separate Vite process** — that surface is for the optional container path and for `bun run dev`).

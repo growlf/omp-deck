@@ -29,7 +29,7 @@ Companion to [deck-server-direct-install.md](./deck-server-direct-install.md) (t
 
 ### Phase 0 — Preconditions
 - [x] Repo on branch `deck-server` (uncommitted working-tree work — runs from the tree; **not merged**, not "the path to the merged product" by accident).
-- [x] Gates pass on this tree — `bun run typecheck` PASS (4 workspaces); `bun test` PASS (526+ pass, 0 fail); `cd apps/web && bun run build` PASS (bun 1.3.13 in this environment rejects `--cwd`; CI pins bun 1.3.14 and runs the full gate).
+- [x] Gates pass on this tree — `bun run typecheck` PASS (4 workspaces); `bun test` PASS (526+ pass, 0 fail); `bun run build` PASS (bun 1.3.13 in this environment rejected the space-form `--cwd`; CI pins 1.3.14).
 - [x] Nothing was running on 8788/5173 (verified).
 
 ### Phase 1 — Stop the container (idempotent)

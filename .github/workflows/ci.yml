@@ -70,7 +70,7 @@ jobs:
           fi
 
       - name: web build
-        run: bun --cwd apps/web run build
+        run: bun run build
 
   # ─── Linux container build + smoke test ───────────────────────────────────
   #
@@ -176,7 +176,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: web build (dist served by the E2E server)
-        run: bun --cwd apps/web run build
+        run: bun run build
 
       - name: playwright chromium
         run: npx playwright install --only-shell chromium

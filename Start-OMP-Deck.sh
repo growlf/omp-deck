@@ -166,7 +166,7 @@ preflight_direct() {
   if [ -d node_modules ]; then pass "node_modules" "./node_modules"; else fail "node_modules" "./node_modules — run bun install"; fi
 
   local dist="${OMP_DECK_WEB_DIST:-./apps/web/dist}"
-  if [ -f "$dist/index.html" ]; then pass "web dist" "$dist"; else fail "web dist" "$dist — run bun --cwd apps/web run build (or set OMP_DECK_WEB_DIST)"; fi
+  if [ -f "$dist/index.html" ]; then pass "web dist" "$dist"; else fail "web dist" "$dist — run bun run build (or set OMP_DECK_WEB_DIST)"; fi
 
   local dir
   dir="$(direct_data_dir)"

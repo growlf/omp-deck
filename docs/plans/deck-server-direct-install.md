@@ -84,7 +84,7 @@ Note: this file is tracked (`!.omp/hooks/pre/worktree-guard.js` in `.gitignore`)
 
 1. **Review** the 12-file diff (`git diff`) — confirm scope is exactly the two pieces above, nothing else.
 2. **Rebase onto `origin/main`** (`e73013b`). Known conflict: #31 ("print the actual prod URL on start") touched 3 lines of `Start-OMP-Deck.sh` — the rewritten prod block lost that fix (`echo "Deck up (docker prod). Web on port 5173 (self-signed HTTPS)."` + no `open`). Resolve by keeping #31's fix in the new prod block: `https://<OMP_DECK_HOST or 127.0.0.1>:5173/` + `open`.
-3. **Verify** (ran on this working tree, 2026-12-19): `bun run typecheck` — PASS (4 workspaces); `bun test` — PASS (526+ pass, 0 fail); `cd apps/web && bun run build` — PASS (`bun --cwd` is rejected by the bun 1.3.13 in this environment; CI pins 1.3.14 and runs the full `bun --cwd apps/web run build` gate). Re-run after any further edit.
+3. **Verify** (ran on this working tree, 2026-12-19): `bun run typecheck` — PASS (4 workspaces); `bun test` — PASS (526+ pass, 0 fail); `bun run build` — PASS (at the time: bun 1.3.13 in this environment rejected the space-form `--cwd`; CI pins 1.3.14). Re-run after any further edit.
 4. **Commit + push + PR** — owner authorization required for push/merge. `gh pr create --repo growlf/omp-deck --base main`. Never auto-merge; squash-merge only.
 5. **Post-merge** — clean up the branch/worktree per the usual workflow.
 
@@ -99,7 +99,7 @@ Live verification and the production-data move ran on 2026-12-19 against the wor
 
 ## Known caveats
 
-- **Gates run on this tree** (2026-12-19) — `bun run typecheck` PASS (4 workspaces); `bun test` PASS (526 pass, 0 fail, 1358 expect, 56 files); `cd apps/web && bun run build` PASS (bun 1.3.13 in this environment rejects `--cwd`; CI pins 1.3.14 and runs the full gate with it). Re-run after any further edit.
+- **Gates run on this tree** (2026-12-19) — `bun run typecheck` PASS (4 workspaces); `bun test` PASS (526 pass, 0 fail, 1358 expect, 56 files); `bun run build` PASS (bun 1.3.13 in this environment rejected the space-form `--cwd`; CI pins 1.3.14). Re-run after any further edit.
 - **Doc/code consistency** — the guard rewrite deliberately diverges from the older `.omp/hooks/pre/worktree-guard.js` shape (strict allowlist); the project AGENTS.md text already describes branch-only policy, so this should land consistently — do not re-add worktree requirements.
 - **Hook enforcement applies to sessions started after the change** — the file loads at session start, so edits only take effect in a new session (`.omp/hooks/pre/worktree-guard.js`). The hook itself reads the branch state from the containing checkout on every invocation (`branchAt()`, memoized per-handler), so there is no branch-state staleness beyond that.
 - **Branch state** — `deck-server` has 0 commits beyond local `main`; `origin/main` is 1 ahead (`e73013b`). The branch is uncommitted work sitting on a branch with no recorded purpose; if this work is abandoned, the alternative is to discard the working-tree changes (owner decision — the 12 files are the only record).

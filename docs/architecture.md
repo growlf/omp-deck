@@ -158,7 +158,7 @@ Chat is fully store-driven because it needs cross-session state.
 
 - `apps/web/dist/` — static bundle, served by the deck server itself. The
   direct install (shim `bin/omp-deck.mjs`) sets `OMP_DECK_WEB_DIST` to the
-  built SPA at `apps/web/dist` — build with `bun --cwd apps/web run build`
+  built SPA at `apps/web/dist` — build with `bun run build`
   once; the server serves it on the same port as the API (`8788`). Dev
   (`bun run dev`) uses Vite on `5173` instead. Optional containers set
   `OMP_DECK_WEB_DIST=""` — an explicit empty value is authoritative and
