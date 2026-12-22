@@ -37,7 +37,7 @@ export interface NotificationItem {
 /** Max notifications retained in the in-app queue. Older items fall off. */
 const MAX_NOTIFICATIONS = 50;
 
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { applyEvent, initSession } from "./reducer";
 import type { OptimisticBubble, SessionUi } from "./types";
 import { WsClient, type WsStatus } from "./ws";
@@ -173,6 +173,7 @@ interface StoreState {
 	refreshWorktrees(cwd?: string): Promise<void>;
 	refreshSessions(cwd?: string): Promise<void>;
 	createSession(opts: { cwd: string; resumeFromPath?: string; external?: boolean }): Promise<string>;
+	takeOverSession(opts: { cwd: string; resumeFromPath?: string }): Promise<string>;
 	selectSession(id: string): void;
 	sendPrompt(
 		text: string,
@@ -314,6 +315,20 @@ export const useStore = create<StoreState>()(
 			void get().refreshSessions();
 			void get().refreshWorkspaces();
 			return created.sessionId;
+		},
+
+		async takeOverSession(opts) {
+			// Try deck-owned takeover first; on a live session, fall back to a read-only watch.
+			try {
+				return await get().createSession({ cwd: opts.cwd, resumeFromPath: opts.resumeFromPath, external: false });
+			} catch (err) {
+				if (err instanceof ApiError && err.code === "session-live") {
+					const id = await get().createSession({ cwd: opts.cwd, resumeFromPath: opts.resumeFromPath, external: true });
+					set({ lastCreateWarning: "Session is live — switched to read-only watch mode. Take over once the external process exits." });
+					return id;
+				}
+				throw err;
+			}
 		},
 
 		selectSession(id: string) {

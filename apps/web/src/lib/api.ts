@@ -25,6 +25,27 @@ export interface DraftSnapshot {
 
 const BASE = "/api";
 
+export class ApiError extends Error {
+	constructor(
+		public status: number,
+		public path: string,
+		public payload: string,
+	) {
+		super(`HTTP ${status} ${path}: ${payload}`);
+		this.name = "ApiError";
+	}
+
+	/** Server error code from the JSON payload (e.g. "session-live"). */
+	get code(): string | undefined {
+		try {
+			const parsed = JSON.parse(this.payload) as { code?: unknown };
+			return typeof parsed.code === "string" ? parsed.code : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	const res = await fetch(`${BASE}${path}`, {
 		...init,
@@ -40,7 +61,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 		} catch {
 			body = "(unreadable body)";
 		}
-		throw new Error(`HTTP ${res.status} ${path}: ${body}`);
+		throw new ApiError(res.status, path, body);
 	}
 	return (await res.json()) as T;
 }
@@ -144,5 +165,8 @@ export const api = {
 			method: "POST",
 			body: JSON.stringify({}),
 		});
+	},
+	sessionLease(id: string): Promise<{ live: boolean | null }> {
+		return request<{ live: boolean | null }>(`/sessions/${encodeURIComponent(id)}/lease`);
 	},
 };
