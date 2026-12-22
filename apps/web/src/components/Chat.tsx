@@ -175,7 +175,10 @@ export function WatchBanner({
 
 	async function handleTakeOver(): Promise<void> {
 		const file = session.sessionFile;
-		if (!file) return;
+		if (!file) {
+			console.warn("WatchBanner.handleTakeOver: session has no file — nothing to take over", { id: session.sessionId });
+			return;
+		}
 		setBusy(true);
 		try {
 			await takeOverSession({ cwd: session.cwd, resumeFromPath: file });

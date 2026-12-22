@@ -9,12 +9,11 @@ import {
 	type AgentSession,
 } from "@oh-my-pi/pi-coding-agent";
 import { getEnvApiKey } from "@oh-my-pi/pi-ai";
-// Not root-re-exported: bucket resolver, pinned-first helpers, and the
-// session storage class (session-listing IS root-re-exported — listAllSessions
-// comes from the root).
-import { computeDefaultSessionDir } from "@oh-my-pi/pi-coding-agent/session/session-paths";
+// Not root-re-exported: bucket resolver (session-paths) and pinned-first
+// helpers (session-pins). Session-listing IS root-re-exported — listAllSessions
+// comes from the root.
+import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
 import { loadPinnedSessionIds, sortPinnedFirst } from "@oh-my-pi/pi-coding-agent/session/session-pins";
-import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import { runExtensionCompact, runExtensionSetModel } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/compact-handler";
 import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/get-commands-handler";
 // `Model` is owned by `@oh-my-pi/pi-ai`, a transitive dep we don't bring in
@@ -182,7 +181,7 @@ export class InProcessAgentBridge implements AgentBridge {
 		const existing = this.active.get(sessionId);
 		if (existing?.handle.isResumed) {
 			if (opts.external === true) return existing.handle; // already live-tailed — no-op resume
-			throw new Error(`session ${sessionId} is already tailed as an external read-only session — stop the external process or resume with external: true`);
+			throw new SessionLiveError(sessionId);
 		}
 		if (existing) await existing.handle.dispose();
 		if (opts.external !== true && isSessionLeaseHeld(sessionId) === true) {
@@ -235,9 +234,10 @@ export class InProcessAgentBridge implements AgentBridge {
 		// OMP_DECK_SESSIONS_DIR isolates the harness at a dedicated sessions root; unset = SDK default.
 		const sessionsRoot = process.env.OMP_DECK_SESSIONS_DIR?.trim() || undefined;
 		// Scoped path: the override root holds per-project buckets, so derive
-		// the bucket dir the SDK would use rather than scanning the root flat.
+		// the bucket dir the SDK would use (pure, read-only) rather than
+		// scanning the root flat.
 		const bucketDir = opts.cwd && sessionsRoot
-			? computeDefaultSessionDir(opts.cwd, new FileSessionStorage(), sessionsRoot)
+			? sessionDirForCwd(opts.cwd, sessionsRoot)
 			: undefined;
 		let raw = opts.cwd
 			? await SessionManager.list(opts.cwd, bucketDir)

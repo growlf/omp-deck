@@ -58,7 +58,9 @@ describe("SessionRow", () => {
 
 	test("take-over button renders disabled when takeOverDisabled", () => {
 		const html = row({ title: "Deck", meta: "2h ago", onTakeOver: () => {}, takeOverDisabled: true, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
-		expect(html).toContain("disabled");
+		expect(html).toContain('aria-disabled="true"');
+		const free = row({ title: "Deck", meta: "2h ago", onTakeOver: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(free).not.toContain('aria-disabled="true"');
 	});
 
 	test("external row with no onWatch renders no watch button", () => {
@@ -96,7 +98,7 @@ describe("SessionRow", () => {
 	test("external watch button renders enabled (no disabled state)", () => {
 		const html = row({ title: "Ext", ext: true, meta: "2h ago", onWatch: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
 		expect(html).toContain('aria-label="Watch session"');
-		expect(html).not.toContain("disabled");
+		expect(html).not.toContain('aria-disabled="true"');
 	});
 });
 

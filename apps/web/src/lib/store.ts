@@ -323,8 +323,13 @@ export const useStore = create<StoreState>()(
 				return await get().createSession({ cwd: opts.cwd, resumeFromPath: opts.resumeFromPath, external: false });
 			} catch (err) {
 				if (err instanceof ApiError && err.code === "session-live") {
+					// Fall back to a read-only watch; keep any server-provided
+					// warning from the fallback create, appended after the
+					// explicit watch-mode note (never silently drop it).
 					const id = await get().createSession({ cwd: opts.cwd, resumeFromPath: opts.resumeFromPath, external: true });
-					set({ lastCreateWarning: "Session is live — switched to read-only watch mode. Take over once the external process exits." });
+					const serverNote = get().lastCreateWarning;
+					const note = "Session is live — switched to read-only watch mode. Take over once the external process exits.";
+					set({ lastCreateWarning: serverNote ? `${note} ${serverNote}` : note });
 					return id;
 				}
 				throw err;

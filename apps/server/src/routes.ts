@@ -344,7 +344,7 @@ export function buildRouter(
 		const id = c.req.param("id");
 		try {
 			const held = bridge.sessionLeaseHeld(id);
-			return c.json({ live: held === true });
+			return c.json({ live: held });
 		} catch (err) {
 			log.error(`lease probe failed`, err);
 			return c.json({ error: "failed to probe lease" }, 500);

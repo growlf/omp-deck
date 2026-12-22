@@ -29,6 +29,7 @@ interface FakeRecord {
 
 let records: FakeRecord[] = [];
 let probe: { held: string[]; unknown: string[] } = { held: [], unknown: [] };
+let listCalls: Array<[string, string?]> = [];
 
 // Dynamic imports, not static: mock.module must register before the SDK and the
 // bridge module graph evaluate, so a static import here would evaluate the real
@@ -42,15 +43,24 @@ mock.module("@oh-my-pi/pi-coding-agent", () => ({
 	}),
 	SessionManager: {
 		...real.SessionManager,
-		list: async () => records,
+		list: async (cwd: string, dir?: string) => {
+			listCalls.push([cwd, dir]);
+			return records;
+		},
 		listAll: async () => records,
 	},
 }));
 
-// The bridge imports listAllSessions from the session/session-listing
-// subpath — mock that too, or the unscoped path would scan the real dir.
+// The bridge imports listAllSessions from the package root (session-listing is
+// re-exported via index.d.ts:36). Mock both the root SDK module and the
+// subpath anyway — the mock keeps the unscoped path hermetic, and the subpath
+// mock guards any future consumer that imports the subpath directly.
 mock.module("@oh-my-pi/pi-coding-agent/session/session-listing", () => ({
 	listAllSessions: async () => records,
+}));
+
+mock.module("@oh-my-pi/pi-coding-agent/session/session-paths", () => ({
+	sessionDirForCwd: (_cwd: string, root: string) => path.join(root, "bucket"),
 }));
 
 const { InProcessAgentBridge } = await import("./in-process.ts"); // after mock registration
@@ -93,10 +103,45 @@ async function list(bridge: InstanceType<typeof InProcessAgentBridge>, recordsTo
 	return await bridge.listSessions({});
 }
 
+describe("listSessions scoped path (hermetic override)", () => {
+	beforeEach(() => {
+		records = [];
+		listCalls = [];
+	});
+
+	test("resolves the bucket dir from the hermetic root (not the root itself) and scans it", async () => {
+		process.env.OMP_DECK_SESSIONS_DIR = "/tmp/override-root";
+		try {
+			const filePath = tempFile();
+			records = [makeRecord("scoped-1", filePath)];
+			const bridge = makeBridge();
+			const out = await bridge.listSessions({ cwd: "/tmp" });
+			expect(listCalls).toEqual([["/tmp", "/tmp/override-root/bucket"]]);
+			expect(out[0]?.id).toBe("scoped-1");
+		} finally {
+			delete process.env.OMP_DECK_SESSIONS_DIR;
+		}
+	});
+
+	test("unscoped path with the override root passes the root to listAllSessions", async () => {
+		process.env.OMP_DECK_SESSIONS_DIR = "/tmp/override-root";
+		try {
+			const filePath = tempFile();
+			records = [makeRecord("unscoped-1", filePath)];
+			const bridge = makeBridge();
+			const out = await bridge.listSessions({});
+			expect(out[0]?.id).toBe("unscoped-1");
+		} finally {
+			delete process.env.OMP_DECK_SESSIONS_DIR;
+		}
+	});
+});
+
 describe("listSessions ownership flag (P1)", () => {
 	beforeEach(() => {
 		records = [];
 		probe = { held: [], unknown: [] };
+		listCalls = [];
 	});
 
 	test("disk-only row held by a live process → external: true", async () => {

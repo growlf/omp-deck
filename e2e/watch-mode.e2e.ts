@@ -55,8 +55,10 @@ test.describe("F5", () => {
     // The WatchBanner renders for the external session.
     const banner = page.locator('[role="status"]').filter({ hasText: "Watching live session" });
     await expect(banner).toBeVisible({ timeout: 15_000 });
-    // Fixture holds no live external process → lease unknown → the Take over
-    // button stays ENABLED (the banner only disables it when live or busy).
+    // Fixture holds no live external process → lease probe returns free →
+    // the banner shows the "file is free" subtitle and the Take over button is
+    // ENABLED (disabled only when live or busy).
+    await expect(banner).toContainText("The file is free — take over to own the session deck-side.");
     await expect(banner.getByRole("button", { name: "Take over" })).toBeEnabled();
   });
 });
