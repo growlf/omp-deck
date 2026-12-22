@@ -116,7 +116,8 @@ describe("listSessions scoped path (hermetic override)", () => {
 			records = [makeRecord("scoped-1", filePath)];
 			const bridge = makeBridge();
 			const out = await bridge.listSessions({ cwd: "/tmp" });
-			expect(listCalls).toEqual([["/tmp", "/tmp/override-root/bucket"]]);
+			// path.join matches the mock's bucket derivation — platform-agnostic.
+			expect(listCalls).toEqual([["/tmp", path.join("/tmp/override-root", "bucket")]]);
 			expect(out[0]?.id).toBe("scoped-1");
 		} finally {
 			delete process.env.OMP_DECK_SESSIONS_DIR;
