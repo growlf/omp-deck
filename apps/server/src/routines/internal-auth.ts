@@ -22,6 +22,7 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { readSessionToken, verifySessionToken } from "../auth.ts";
 
 const ENV_KEY = "DECK_INTERNAL_RUNNER_SECRET";
 const HEADER_TOKEN = "X-Routine-Internal-Auth";
@@ -66,6 +67,34 @@ export function verifyInternalToken(req: Request): { ok: true; runId: string } |
 	if (a.length !== b.length) return { ok: false, reason: "length mismatch" };
 	if (!timingSafeEqual(a, b)) return { ok: false, reason: "hmac mismatch" };
 	return { ok: true, runId };
+}
+
+/**
+ * Edge-gate authorization decision — pure, no I/O, so the placement/ordering
+ * contract can be unit-tested without a live server. Public paths are
+ * handled by the caller before the gate runs, so this only ever sees
+ * non-public paths.
+ *
+ * Priority:
+ *  1. Gate off → authorized (current behavior).
+ *  2. A valid session cookie → authorized (any path the gate sees).
+ *  3. /api/* only → a valid agent token OR a valid internal runId-bound token.
+ * Everything else → unauthorized.
+ */
+export function isAuthorizedFor(
+	req: Request,
+	pathname: string,
+	authEnabled: boolean,
+	authPassword: string | undefined,
+): boolean {
+	if (!authEnabled) return true;
+	const cookieToken = readSessionToken(req.headers.get("cookie"));
+	if (cookieToken && verifySessionToken(cookieToken, authPassword as string)) return true;
+	if (pathname.startsWith("/api/")) {
+		if (verifyAgentToken(req).ok) return true;
+		if (verifyInternalToken(req).ok) return true;
+	}
+	return false;
 }
 
 /** The agent token: HMAC(secret, "agent") — stable for the life of the process. */

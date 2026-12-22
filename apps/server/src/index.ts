@@ -14,11 +14,7 @@ import { RoutinesRunner } from "./routines-runner.ts";
 import { closeDb, openDb } from "./db/index.ts";
 import { loadConfig } from "./config.ts";
 import { logger } from "./log.ts";
-import {
-	readSessionToken,
-	verifySessionToken,
-	LoginRateLimiter,
-} from "./auth.ts";
+import { LoginRateLimiter } from "./auth.ts";
 import { handleLoginRequest } from "./login.ts";
 import { configureAudit, auditEvent } from "./audit.ts";
 import { getBuildInfo, getUptimeSecs } from "./build-info.ts";
@@ -28,12 +24,7 @@ import {
 	isPublicPath,
 	minimalHealthPayload,
 } from "./gate.ts";
-import {
-	mintAgentToken,
-	verifyAgentToken,
-	verifyInternalToken,
-	AGENT_TOKEN_ENV,
-} from "./routines/internal-auth.ts";
+import { mintAgentToken, isAuthorizedFor, AGENT_TOKEN_ENV } from "./routines/internal-auth.ts";
 import { resolveBunExecutable } from "./runtime-bun.ts";
 import { primeUpdateCheckOnBoot } from "./update-check.ts";
 import { buildRouter } from "./routes.ts";
@@ -204,25 +195,14 @@ async function main(): Promise<void> {
 	// Hand the agent (in-process — same Bun process) its internal token so it
 	// can hit the deck's own REST API without a session cookie. Boot-scoped,
 	// never logged, never returned — an in-process bypass, not user auth.
-	process.env[AGENT_TOKEN_ENV] = mintAgentToken();
+	// Skipped when the gate is off: the token is meaningless then.
+	if (authEnabled) {
+		process.env[AGENT_TOKEN_ENV] = mintAgentToken();
+	}
 
 	const loginLimiter = new LoginRateLimiter(5, 5 * 60_000, 5 * 60_000);
 	function audit(event: { action: string; path?: string; detail?: string }): void {
 		auditEvent(event);
-	}
-	function isAuthorized(req: Request, pathname: string): boolean {
-		if (!authEnabled) return true;
-		const token = readSessionToken(req.headers.get("cookie"));
-		if (token && verifySessionToken(token, config.authPassword as string)) return true;
-		// Internal bypass: the agent and the routine runner's http step are in-
-		// process callers and hit /api/* with their own HMAC token. /ws and
-		// /uploads stay session-cookie-only; public paths are handled before
-		// the gate, so this only sees non-public paths.
-		if (pathname.startsWith("/api/")) {
-			if (verifyAgentToken(req).ok) return true;
-			if (verifyInternalToken(req).ok) return true;
-		}
-		return false;
 	}
 	async function handleLogin(req: Request): Promise<Response> {
 		return handleLoginRequest(req, {
@@ -260,7 +240,7 @@ async function main(): Promise<void> {
 			// anything else. Landing/static 303 → /login; /api returns JSON 401;
 			// /uploads 404 (no path leak); /ws returns 401 so the WebSocket
 			// handshake never completes.
-			const denied = gateBlockResponse(url.pathname, isAuthorized(req, url.pathname));
+			const denied = gateBlockResponse(url.pathname, isAuthorizedFor(req, url.pathname, authEnabled, config.authPassword));
 			if (denied) return denied;
 
 			if (url.pathname === "/ws") {

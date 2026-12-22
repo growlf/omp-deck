@@ -1,6 +1,8 @@
 import { describe, test, expect } from "bun:test";
+import { issueSessionToken } from "../auth.ts";
 import {
 	mintAgentToken,
+	isAuthorizedFor,
 	verifyAgentToken,
 	mintInternalToken,
 	verifyInternalToken,
@@ -108,5 +110,92 @@ describe("mintInternalToken / verifyInternalToken", () => {
 describe("AGENT_TOKEN_ENV", () => {
 	test("export matches the documented env var name", () => {
 		expect(AGENT_TOKEN_ENV).toBe("OMP_DECK_AGENT_TOKEN");
+	});
+});
+
+describe("isAuthorizedFor", () => {
+	function cookieReq(password: string, extra: Record<string, string> = {}): Request {
+		// Mint a real session cookie with the real gate math (auth.ts), so the
+		// test exercises the same verification path the server takes.
+		const token = issueSessionToken(password);
+		return new Request("http://127.0.0.1/", {
+			headers: { cookie: `${"omp-deck-session"}=${token}`, ...extra },
+		});
+	}
+	const password = "test-gate-password-not-a-real-secret-0123456789abcdef";
+
+	test("gate off → authorized regardless of headers (current behavior)", () => {
+		const req = new Request("http://127.0.0.1/api/tasks");
+		expect(isAuthorizedFor(req, "/api/tasks", false, password)).toBe(true);
+	});
+
+	test("gate on, no credential → unauthorized on every path", () => {
+		for (const pathname of ["/", "/ws", "/uploads/img.png", "/api/tasks"]) {
+			const req = new Request(`http://127.0.0.1${pathname}`);
+			expect(isAuthorizedFor(req, pathname, true, password)).toBe(false);
+		}
+	});
+
+	test("gate on, valid session cookie → authorized on any path", () => {
+		for (const pathname of ["/", "/ws", "/uploads/img.png", "/api/tasks"]) {
+			const req = cookieReq(password);
+			expect(isAuthorizedFor(req, pathname, true, password)).toBe(true);
+		}
+	});
+
+	test("gate on, stale/wrong cookie → unauthorized", () => {
+		const req = new Request("http://127.0.0.1/api/tasks", {
+			headers: { cookie: "omp-deck-session=not-a-real-token" },
+		});
+		expect(isAuthorizedFor(req, "/api/tasks", true, password)).toBe(false);
+	});
+
+	test("agent token → authorized on /api/* only", () => {
+		const agentReq = () =>
+			new Request("http://127.0.0.1/api/tasks", { headers: { [AGENT_AUTH_HEADER]: mintAgentToken() } });
+
+		expect(isAuthorizedFor(agentReq(), "/api/tasks", true, password)).toBe(true);
+
+		// Non-/api paths reject the agent token.
+		for (const pathname of ["/", "/ws", "/uploads/img.png", "/login"]) {
+			const req = new Request(`http://127.0.0.1${pathname}`, {
+				headers: { [AGENT_AUTH_HEADER]: mintAgentToken() },
+			});
+			expect(isAuthorizedFor(req, pathname, true, password)).toBe(false);
+		}
+	});
+
+	test("internal runId-bound token → authorized on /api/* only", () => {
+		const runId = "run_isAuthorizedFor";
+		const internalReq = () =>
+			new Request("http://127.0.0.1/api/tasks", {
+				headers: {
+					[INTERNAL_AUTH_HEADERS.token]: mintInternalToken(runId),
+					[INTERNAL_AUTH_HEADERS.runId]: runId,
+				},
+			});
+
+		expect(isAuthorizedFor(internalReq(), "/api/tasks", true, password)).toBe(true);
+
+		const wsReq = new Request("http://127.0.0.1/ws", {
+			headers: {
+				[INTERNAL_AUTH_HEADERS.token]: mintInternalToken(runId),
+				[INTERNAL_AUTH_HEADERS.runId]: runId,
+			},
+		});
+		expect(isAuthorizedFor(wsReq, "/ws", true, password)).toBe(false);
+	});
+
+	test("cookie + agent token together → authorized (cookie wins)", () => {
+		const req = cookieReq(password, { [AGENT_AUTH_HEADER]: mintAgentToken() });
+		expect(isAuthorizedFor(req, "/api/tasks", true, password)).toBe(true);
+		expect(isAuthorizedFor(req, "/ws", true, password)).toBe(true);
+	});
+
+	test("public paths are not this helper's concern (caller handles them first)", () => {
+		// Defense in depth: the helper must NOT authorize /api/health or /login
+		// on its own — the router's public handling happens before the gate.
+		const req = new Request("http://127.0.0.1/login");
+		expect(isAuthorizedFor(req, "/login", true, password)).toBe(false);
 	});
 });

@@ -70,7 +70,7 @@ Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
 | `OMP_DECK_WEB_PORT` | `5173` | yes | Vite server port — serves the web in prod (`5173`) and dev (`5174`). Proxies `/api` and `/ws` to `OMP_DECK_PORT`. |
 | `OMP_DECK_API_BASE` | derived | no | Loopback URL standalone bridge processes use. Derived from host+port when unset. |
 | `OMP_DECK_AUTH_PASSWORD` | _(unset — gate off)_ | yes | Shared-password gate at the HTTP edge: `/login` page, rate-limited logins + audit log. Unset = no gate (the server logs a loud warning when bound beyond loopback). |
-| `OMP_DECK_AGENT_TOKEN` | _(unset — minted at boot)_ | yes | In-process agent token, minted + injected into the server's own env at boot — NOT a user-config value. The agent (bash/hooks running under the deck) reads it and hits `/api/*` without a session cookie. Never logged, never returned. `/ws` and `/uploads` stay session-cookie-only. |
+| `OMP_DECK_AGENT_TOKEN` | _(unset — minted at boot)_ | yes | In-process agent token, minted + injected into the server's own env at boot — NOT a user-config value. The agent (bash/hooks running under the deck) reads it and hits `/api/*` without a session cookie. Never logged, never returned. `/ws` and `/uploads` stay session-cookie-only. The token is inherited by the deck's spawned child processes (deck sessions, telegram bridge, routine runner), which is the intended blast radius: in-process trusted callers only. Do not set this variable — it is minted at boot. |
 
 ### Workspaces
 
