@@ -119,7 +119,9 @@ export default defineConfig({
 		},
 	},
 	build: {
-		outDir: "dist",
+		// E2E harness builds into a hermetic dir (see e2e/playwright.config.ts)
+		// so the shared dist/ and the default ws port define stay untouched.
+		outDir: process.env.OMP_DECK_BUILD_OUT_DIR?.trim() || "dist",
 		sourcemap: true,
 	},
 });

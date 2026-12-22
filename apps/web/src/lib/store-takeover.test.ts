@@ -70,10 +70,10 @@ describe("takeOverSession", () => {
 	});
 
 	test("falls back to a read-only watch on session-live and sets the warning", async () => {
-		let calls = 0;
-		createSessionImpl = async () => {
-			calls += 1;
-			if (calls === 1)
+		const seen: Array<{ cwd: string; resumeFromPath?: string; external?: boolean }> = [];
+		createSessionImpl = async (opts) => {
+			seen.push(opts);
+			if (seen.length === 1)
 				throw new ApiError(409, "/sessions", JSON.stringify({ code: "session-live" }));
 			return { sessionId: "watch" };
 		};
@@ -82,7 +82,12 @@ describe("takeOverSession", () => {
 			resumeFromPath: "/tmp/s.jsonl",
 		});
 		expect(id).toBe("watch");
-		expect(calls).toBe(2);
+		expect(seen.length).toBe(2);
+		// createSession only forwards a truthy external flag — the deck-owned
+		// first attempt is sent with the flag omitted, the fallback with true.
+		expect(seen[0]!.external).toBeUndefined();
+		expect(seen[1]!.external).toBe(true);
+		expect(seen[1]!.resumeFromPath).toBe("/tmp/s.jsonl");
 		expect(useStore.getState().lastCreateWarning).toBe(
 			"Session is live — switched to read-only watch mode. Take over once the external process exits.",
 		);

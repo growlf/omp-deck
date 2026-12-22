@@ -18,6 +18,7 @@ import { PlanApproval } from "./messages/PlanApproval";
 
 export function Chat() {
 	const session = useStore(selectActiveSession);
+	const takeOverSession = useStore((s) => s.takeOverSession);
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const stickyRef = useRef(true);
 
@@ -58,7 +59,9 @@ export function Chat() {
 	return (
 		<div className="flex h-full min-h-0 flex-col">
 			<ChatHeader />
-			{session.external === true ? <WatchBanner session={session} /> : null}
+			{session.external === true ? (
+				<WatchBanner session={session} takeOverSession={takeOverSession} />
+			) : null}
 			<div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto">
 				<div className="mx-auto flex max-w-[760px] flex-col gap-7 px-6 py-10">
 					{messages.length === 0 ? (
@@ -141,8 +144,13 @@ export function Chat() {
  * process owns the file). Polls the kernel lease probe every 2s and offers a
  * Take over button — enabled only once the file is free.
  */
-function WatchBanner({ session }: { session: SessionUi }) {
-	const takeOverSession = useStore((s) => s.takeOverSession);
+export function WatchBanner({
+	session,
+	takeOverSession,
+}: {
+	session: SessionUi;
+	takeOverSession: (opts: { cwd: string; resumeFromPath?: string }) => Promise<string>;
+}) {
 	const [lease, setLease] = useState<boolean | null | undefined>(undefined);
 	const [busy, setBusy] = useState(false);
 

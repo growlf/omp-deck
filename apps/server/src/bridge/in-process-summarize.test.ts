@@ -47,6 +47,12 @@ mock.module("@oh-my-pi/pi-coding-agent", () => ({
 	},
 }));
 
+// The bridge imports listAllSessions from the session/session-listing
+// subpath — mock that too, or the unscoped path would scan the real dir.
+mock.module("@oh-my-pi/pi-coding-agent/session/session-listing", () => ({
+	listAllSessions: async () => records,
+}));
+
 const { InProcessAgentBridge } = await import("./in-process.ts"); // after mock registration
 
 function tempFile(content = "session\n"): string {

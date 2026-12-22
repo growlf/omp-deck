@@ -8,6 +8,9 @@ import {
 	type AgentSession,
 } from "@oh-my-pi/pi-coding-agent";
 import { getEnvApiKey } from "@oh-my-pi/pi-ai";
+// `listAllSessions` is only exported from the subpath — the package root
+// exposes SessionManager but not the unscoped listing helper.
+import { listAllSessions } from "@oh-my-pi/pi-coding-agent/session/session-listing";
 import { runExtensionCompact, runExtensionSetModel } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/compact-handler";
 import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/get-commands-handler";
 // `Model` is owned by `@oh-my-pi/pi-ai`, a transitive dep we don't bring in
@@ -225,9 +228,13 @@ export class InProcessAgentBridge implements AgentBridge {
 	}
 
 	async listSessions(opts: { cwd?: string }): Promise<SessionSummary[]> {
+		// OMP_DECK_SESSIONS_DIR points the deck at a dedicated sessions root
+		// (the e2e harness isolates its fixture there). Unset: the SDK's
+		// default session dir — prod behavior is unchanged.
+		const sessionsRoot = process.env.OMP_DECK_SESSIONS_DIR?.trim() || undefined;
 		const raw = opts.cwd
-			? await SessionManager.list(opts.cwd)
-			: await SessionManager.listAll();
+			? await SessionManager.list(opts.cwd, sessionsRoot)
+			: await listAllSessions(undefined, sessionsRoot);
 		const summaries = raw.map((r) => summarize(r));
 		// P1 — refine ownership. Deck-live rows are authoritative from the
 		// active map (a live TailerSessionHandle owns the tail; a managed
