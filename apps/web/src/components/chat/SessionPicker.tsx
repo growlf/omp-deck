@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Clock, ClipboardList, MessagesSquare, Plus } from "lucide-react";
+import { ArrowRight, Clock, ClipboardList, Eye, LogIn, MessagesSquare, Plus } from "lucide-react";
 import type { SessionSummary } from "@omp-deck/protocol";
 
 import { selectActiveSession, useStore } from "@/lib/store";
@@ -23,6 +23,7 @@ export function SessionPicker() {
 	const sessions = useStore((s) => s.sessions);
 	const sessionsById = useStore((s) => s.sessionsById);
 	const createSession = useStore((s) => s.createSession);
+	const takeOverSession = useStore((s) => s.takeOverSession);
 	const selectSession = useStore((s) => s.selectSession);
 	const refreshSessions = useStore((s) => s.refreshSessions);
 	const worktrees = useStore((s) => s.worktrees);
@@ -57,6 +58,7 @@ export function SessionPicker() {
 	}, [sessions, sessionsById, filterCwd]);
 
 	async function startFresh(): Promise<void> {
+		if (busy) return;
 		setBusy(true);
 		try {
 			await createSession({ cwd: cwdInUse });
@@ -68,13 +70,27 @@ export function SessionPicker() {
 		}
 	}
 
-	async function resume(s: SessionSummary): Promise<void> {
+	async function handleWatch(s: SessionSummary): Promise<void> {
+		if (busy) return;
 		setBusy(true);
 		try {
-			await createSession({ cwd: cwdInUse, resumeFromPath: s.path, ...(s.external === true ? { external: true } : {}) });
+			await createSession({ cwd: cwdInUse, resumeFromPath: s.path, external: true });
 		} catch (err) {
 			console.error(err);
-			alert(`Failed to resume: ${String(err)}`);
+			alert(`Failed to watch session: ${String(err)}`);
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function handleTakeOver(s: SessionSummary): Promise<void> {
+		if (busy) return;
+		setBusy(true);
+		try {
+			await takeOverSession({ cwd: cwdInUse, resumeFromPath: s.path });
+		} catch (err) {
+			console.error(err);
+			alert(`Failed to take over session: ${String(err)}`);
 		} finally {
 			setBusy(false);
 		}
@@ -101,7 +117,6 @@ export function SessionPicker() {
 						onChange={(e) => {
 							setSelectedCwd(e.target.value);
 							void refreshSessions(e.target.value || undefined);
-							void refreshWorktrees(e.target.value || undefined);
 						}}
 						className="field h-8 w-full px-2 font-mono text-xs"
 					>
@@ -200,7 +215,10 @@ export function SessionPicker() {
 								<li key={s.id}>
 									<button
 										type="button"
-										onClick={() => void resume(s)}
+										onClick={() => {
+											if (busy) return;
+											void (s.external === true ? handleWatch(s) : handleTakeOver(s));
+										}}
 										disabled={busy}
 										className={cn(
 											"group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm",
@@ -208,8 +226,18 @@ export function SessionPicker() {
 										)}
 									>
 										<Clock className="h-3.5 w-3.5 shrink-0 text-ink-4" />
-										<span className="flex-1 truncate text-ink">
-											{s.title || formatSessionId(s.id)}
+										<span className="flex min-w-0 flex-1 items-center gap-1.5">
+											<span className="truncate text-ink">
+												{s.title || formatSessionId(s.id)}
+											</span>
+											{s.external === true ? (
+												<span
+													className="shrink-0 rounded border border-line-strong px-1 py-px font-mono text-[10px] uppercase tracking-meta text-ink-3"
+													title="Owned by an external process — read-only"
+												>
+													READ-ONLY
+												</span>
+											) : null}
 										</span>
 										<span className="font-mono text-2xs text-ink-4">
 											{shortPath(s.cwd, 24)} · {s.messageCount}m
@@ -217,6 +245,57 @@ export function SessionPicker() {
 										<span className="font-mono text-2xs text-ink-4">
 											{formatRelative(s.updatedAt || s.createdAt)}
 										</span>
+										{s.external === true ? (
+											<span
+												role="button"
+												tabIndex={0}
+												aria-label={`Watch session — ${s.title || formatSessionId(s.id)}`}
+												title="Watch session — read-only"
+												aria-disabled={busy ? "true" : "false"}
+												onClick={(e) => {
+													e.stopPropagation();
+													void handleWatch(s);
+												}}
+												onKeyDown={(e) => {
+													if (e.key === "Enter" || e.key === " ") {
+														e.preventDefault();
+														e.stopPropagation();
+														void handleWatch(s);
+													}
+												}}
+												className={cn(
+													"shrink-0 text-ink-3 transition-colors",
+													busy ? "opacity-40 hover:text-ink-3" : "hover:text-ink",
+												)}
+											>
+												<Eye className="h-3 w-3" />
+											</span>
+										) : (
+											<span
+												role="button"
+												tabIndex={0}
+												aria-label={`Take over session — ${s.title || formatSessionId(s.id)}`}
+												title="Take over — own the session deck-side"
+												aria-disabled={busy ? "true" : "false"}
+												onClick={(e) => {
+													e.stopPropagation();
+													void handleTakeOver(s);
+												}}
+												onKeyDown={(e) => {
+													if (e.key === "Enter" || e.key === " ") {
+														e.preventDefault();
+														e.stopPropagation();
+														void handleTakeOver(s);
+													}
+												}}
+												className={cn(
+													"shrink-0 text-ink-3 transition-colors",
+													busy ? "opacity-40 hover:text-ink-3" : "hover:text-ink",
+												)}
+											>
+												<LogIn className="h-3 w-3" />
+											</span>
+										)}
 									</button>
 								</li>
 							))}
