@@ -552,6 +552,21 @@ export const useStore = create<StoreState>()(
 	})),
 );
 
+function evictSession(s: StoreState, id: string): Partial<StoreState> {
+	const sessionsById = { ...s.sessionsById };
+	delete sessionsById[id];
+	const pendingDialogs = { ...s.pendingDialogs };
+	delete pendingDialogs[id];
+	const subscribed = new Set(s.subscribed);
+	subscribed.delete(id);
+	return {
+		sessionsById,
+		pendingDialogs,
+		subscribed,
+		activeId: s.activeId === id ? undefined : s.activeId,
+	};
+}
+
 function handleFrame(
 	frame: ServerFrame,
 	set: (partial: Partial<StoreState> | ((s: StoreState) => Partial<StoreState>)) => void,
@@ -676,23 +691,16 @@ function handleFrame(
 			return;
 
 		case "session_disposed":
-			set((s) => {
-				const nextSessions = { ...s.sessionsById };
-				delete nextSessions[frame.sessionId];
-				const nextDialogs = { ...s.pendingDialogs };
-				delete nextDialogs[frame.sessionId];
-				return {
-					sessionsById: nextSessions,
-					pendingDialogs: nextDialogs,
-					activeId: s.activeId === frame.sessionId ? undefined : s.activeId,
-				};
-			});
+			set((s) => evictSession(s, frame.sessionId));
 			return;
 
 		case "error":
 			set((s) => {
 				const id = frame.sessionId;
 				if (!id) return {};
+				if (frame.error === "session not active") {
+					return evictSession(s, id);
+				}
 				const prev = s.sessionsById[id];
 				if (!prev) return {};
 				return {
@@ -747,6 +755,10 @@ function handleFrame(
 		default:
 			return;
 	}
+}
+
+export function dispatchFrame(frame: ServerFrame): void {
+	handleFrame(frame, useStore.setState, useStore.getState);
 }
 
 // Selectors ────────────────────────────────────────────────────────────────
