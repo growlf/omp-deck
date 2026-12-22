@@ -46,6 +46,7 @@ import type {
 import path from "node:path";
 import { statSync } from "node:fs";
 import { isRecentlyModified, readJsonlEntries, readJsonlHeader, tailJsonl } from "../jsonl-tailer.ts";
+import { broadcastBus } from "../broadcast-bus.ts";
 
 import { logger } from "../log.ts";
 import { SessionLiveError } from "./types.ts";
@@ -1249,7 +1250,15 @@ export class InProcessSessionHandle implements SessionHandle {
 		} catch (err) {
 			log.warn(`session.dispose threw`, err);
 		}
-		this.onDisposeCallback();
+		try {
+			this.onDisposeCallback();
+		} catch (err) {
+			log.warn(`onDisposeCallback threw`, err);
+		}
+		broadcastBus.broadcast({
+			type: "session_disposed",
+			sessionId: this.sessionId,
+		});
 	}
 }
 
@@ -1281,7 +1290,7 @@ function normalizeTailMessage(
  * throws with an "external session — read-only" error so the WS layer /
  * HTTP routes can surface a clear refusal instead of racing the file writer.
  */
-class TailerSessionHandle implements SessionHandle {
+export class TailerSessionHandle implements SessionHandle {
 	readonly sessionId: string;
 	readonly isResumed = true;
 	readonly sessionFile: string;
@@ -1320,6 +1329,7 @@ class TailerSessionHandle implements SessionHandle {
 	private startTail(): void {
 		if (this.teardownTail || this.disposed) return;
 		this.teardownTail = tailJsonl(this.sessionFile, {
+			onDeleted: () => this.onTailDeleted(),
 			onEvent: (event) => {
 				try {
 					if (this.disposed) return;
@@ -1472,7 +1482,32 @@ class TailerSessionHandle implements SessionHandle {
 			this.teardownTail();
 			this.teardownTail = null;
 		}
-		this.onDisposeCallback();
+		try {
+			this.onDisposeCallback();
+		} catch (err) {
+			log.warn(`onDisposeCallback threw`, err);
+		}
+		broadcastBus.broadcast({
+			type: "session_disposed",
+			sessionId: this.sessionId,
+		});
+	}
+
+	/** Fired by the tail loop after the file is gone (ENOENT). Same contract as dispose(). */
+	private onTailDeleted(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		this.listeners.clear();
+		this.teardownTail = null;
+		try {
+			this.onDisposeCallback();
+		} catch (err) {
+			log.warn(`onDisposeCallback threw`, err);
+		}
+		broadcastBus.broadcast({
+			type: "session_disposed",
+			sessionId: this.sessionId,
+		});
 	}
 }
 
