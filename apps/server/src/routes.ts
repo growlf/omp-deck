@@ -430,11 +430,11 @@ export function buildRouter(
 		}
 	});
 
-	app.route("/", buildTasksRouter());
+	app.route("/", buildTasksRouter(runner));
 	app.route("/", buildUploadsRouter({ uploadsRoot: config.uploadsRoot }));
 	app.route("/", buildRoutinesRouter(runner));
 	app.route("/", buildHooksRouter(runner));
-	app.route("/", buildInboxRouter());
+	app.route("/", buildInboxRouter(runner));
 	app.route("/", buildUtilityRouter());
 	app.route("/", buildSlashCommandsRouter());
 	app.route("/", buildFsRouter());

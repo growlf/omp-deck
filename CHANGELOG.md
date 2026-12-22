@@ -7,6 +7,8 @@ All notable changes to omp-deck. The format is loosely based on
 
 ### Added
 
+- **Starter skill: `omp-deck-inbox`** — bundled with the starter-skills set (`starter-skills/omp-deck-inbox/`, SKILL.md + `scripts/add-item.sh`) so fresh installs bootstrap it automatically (idempotent, never overwrites).
+
 *Status: draft persistence + draft-flush merged (`c33a947`, `f26adfd`); settings workspace-modal fixes pending (`chore/livetail-fixes`, unpushed).*
 
 - **Dev-in-container stack** (`Dockerfile.dev` + `docker-compose.dev.yml`): bind-mounted sources with Vite HMR and `bun --hot`, isolated from the production stack — separate project (`omp-deck-dev`), separate image, ports 8789/5174, own data/agent dirs, prod untouched.
@@ -94,7 +96,7 @@ Two real Linux bugs surfaced during the validation work and are fixed in this re
 ### Added
 
 - **`Start-OMP-Deck.sh`** — bash sibling to the Windows `.cmd` launcher. Same shape (start dev server + Vite, write logs, open browser), plus `start` / `stop` / `status` subcommands. Bare invocation runs foreground equivalent to `bun run dev`.
-- **GitHub Actions CI matrix** (`.github/workflows/ci.yml`) — runs `bun install --frozen-lockfile` + `bun run typecheck` + `bun test` + `bun --cwd apps/web run build` on `ubuntu-latest` / `macos-latest` / `windows-latest`. Separate `docker` job builds the image and smoke-tests `/api/health` on every push to `main` and every PR. Catches platform-divergent regressions before release instead of at user-install time.
+- **GitHub Actions CI matrix** (`.github/workflows/ci.yml`) — runs `bun install --frozen-lockfile` + `bun run typecheck` + `bun test` + `bun run build` on `ubuntu-latest` / `macos-latest` / `windows-latest`. Separate `docker` job builds the image and smoke-tests `/api/health` on every push to `main` and every PR. Catches platform-divergent regressions before release instead of at user-install time.
 
 ## [0.4.0] — 2026-05-28 — Plan mode, queued-prompt editing, todo live-sync, docs pass
 

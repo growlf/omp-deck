@@ -65,12 +65,14 @@ the repo (`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked
 
 ---
 
-## Current State (as of 2026-12-10)
+## Current State (as of 2026-12-21)
 
-- **Version:** 0.6.1 (from Shreyans13 fork)
+- **Version:** 0.6.1 (from Shreyans13 fork) — direct-install conversion SHIPPED on `deck-server` (6 commits, 58 files, +5465/−590, working tree clean, PR #32 OPEN, not merged)
 - **Base:** `mcbarlowe/omp-deck@ea2a34f` + Shreyans13's v0.6.0/v0.6.1 changes
-- **Running on:** localhost:8788 (server) + localhost:5173 (Vite frontend)
-- **Dev stack (dev-in-container):** 127.0.0.1:8789 (server) + 127.0.0.1:5174 (Vite) — `docker-compose.dev.yml`, isolated from prod
+- **Running on:** direct install — Bun server + SPA on 127.0.0.1:8788 (no Vite), state in `~/.omp-deck/`; server live on https://192.168.42.104:8788 (gate ON)
+- **Dev stack:** direct host-side `bun run dev` (server + Vite on 5173, same agent home — nothing isolated) — the optional dev-in-container variant (`docker-compose.dev.yml`, 8789/5174) remains
+- **Live verification 2026-12-19:** direct install executed; data moved to `~/.omp-deck/`, backup at `~/prod-data-backup-2026-12-19/` (see `docs/plans/deck-server-direct-install.md` + `-runbook.md`)
+- **Two-way TUI ↔ GUI bridge:** design accepted 2026-12-19 — see `docs/plans/two-way-tui-gui-bridge.md` (not yet shipped)
 - **Working on:** KB & Memory work — `main` = `19a497a` (4 commits ahead of `origin/main`, unpushed): memory manager (`62ced8e`), lint + promote (`2632504`), roadmap docs + AGENTS.md (`5015028`), roadmap visibility (`19a497a`). `.wt/livetail-blob` purpose DONE (PR #9 merged 2026-11-30, `18dab0a`); worktree is stale. `.wt/livetail-fixes` @ `f66e585` (WIP, unmerged); `.wt/memory-promote-fix` @ `4304d2d` (WIP, unmerged); `.wt/guard-ff-allowlist` merged (PR #20).
 - **Skills:** 115 native skills loaded, no API key required
 - **Git remotes:** `origin` (this fork), `upstream` (Shreyans13/omp-deck)
@@ -174,6 +176,13 @@ No open issues. Their work focused on bug fixes:
 ### Queued — verification
 - [ ] Provider-auth verification (401-recovery flow, subscription badge accuracy)
 - [ ] Session-type indicator for non-resumed sessions (no honest derivation — deferred)
+
+### Pending — two-way TUI ↔ GUI bridge (design accepted 2026-12-19, not yet shipped)
+**Source:** `docs/plans/two-way-tui-gui-bridge.md` — design doc; no code yet
+- [ ] Token-auth gate change (repo-side prerequisite): accept a token on `/api/*` and `/ws` in place of the session cookie (WS ticket flow still to be decided)
+- [ ] TUI-side skill pair `deck-create-session` / `deck-observe` (+ deck-events extension)
+- [ ] Session-on-the-fly + plan/approval flow
+- [ ] Gate change then bridge build; related: [deck-server-direct-install.md](./docs/plans/deck-server-direct-install.md)
 
 ---
 

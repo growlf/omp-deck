@@ -13,11 +13,13 @@ import { Cron } from "croner";
 import { parse as parseYaml } from "yaml";
 import * as path from "node:path";
 
-import type { Routine, RoutineActionKind, RoutineSpec, RoutineTrigger } from "@omp-deck/protocol";
+import type { Routine, RoutineActionKind, RoutineRun, RoutineSpec, RoutineTrigger } from "@omp-deck/protocol";
 
 import { logger } from "./log.ts";
 import {
 	finishRun,
+	getRoutine,
+	listInFlightRuns,
 	listRoutines,
 	setRoutineSchedule,
 	startRun,
@@ -27,6 +29,8 @@ import { runV1Pipeline } from "./routines/v1-runner.ts";
 import { finalizeRun, insertAbortedRun } from "./db/routine-step-runs.ts";
 import { loadConfig } from "./config.ts";
 import { expandCwdPath, routineSpawnEnv } from "./routines/types.ts";
+import { broadcastBus } from "./broadcast-bus.ts";
+import { dispatchEvent } from "./routines/events.ts";
 
 const log = logger("routines-runner");
 
@@ -44,11 +48,56 @@ export class RoutinesRunner {
 	readonly concurrency = new ConcurrencyController();
 
 	start(): void {
+		this.recoverInFlightRuns();
 		const routines = listRoutines();
 		for (const r of routines) {
 			if (r.enabled) this.schedule(r);
 		}
 		log.info(`scheduled ${routines.filter((r) => r.enabled).length} routine(s)`);
+	}
+
+	/**
+	 * Runs started by a prior process that never finalized (killed/crashed
+	 * mid-run) are finalized here with failure + a single atomic broadcast.
+	 * There is no resume semantics — the run was killed, not paused.
+	 */
+	private recoverInFlightRuns(): void {
+		let inFlight: RoutineRun[];
+		try {
+			inFlight = listInFlightRuns();
+		} catch (err) {
+			log.warn(`boot recovery: failed to list in-flight runs: ${String(err)}`);
+			return;
+		}
+		if (inFlight.length === 0) return;
+		const endedAtIso = new Date().toISOString();
+		for (const run of inFlight) {
+			try {
+				if (!getRoutine(run.routineId)) {
+					log.warn(`boot recovery: routine ${run.routineId} missing for run ${run.id} — skipping`);
+					continue;
+				}
+				finalizeRun(run.id, {
+					endedAt: endedAtIso,
+					error: "server restarted mid-run",
+					abortReason: "failure",
+					abortedAt: endedAtIso,
+				});
+				// One atomic broadcast per run — never a half-broadcast.
+				broadcastBus.broadcast({
+					type: "routine_run_finished",
+					runId: run.id,
+					status: "failed",
+					abortReason: "failure",
+					endedAt: endedAtIso,
+					durationMs: 0,
+					totalCostMicros: 0,
+				});
+			} catch (err) {
+				log.warn(`boot recovery: failed to finalize in-flight run ${run.id}: ${String(err)}`);
+			}
+		}
+		log.info(`boot recovery: finalized ${inFlight.length} in-flight run(s) as failed`);
 	}
 
 	dispose(): void {
@@ -120,6 +169,7 @@ export class RoutinesRunner {
 		routineId: string,
 		trigger: "cron" | "manual" | "webhook" | "event" = "manual",
 		payload: Record<string, unknown> = {},
+		options: { depth?: number } = {},
 	): Promise<void> {
 		const all = listRoutines();
 		const routine = all.find((r) => r.id === routineId);
@@ -130,7 +180,7 @@ export class RoutinesRunner {
 		if (!routine.enabled && trigger === "cron") return;
 
 		if (routine.specVersion === 1 && routine.specYaml) {
-			await this.fireV1(routine, trigger, payload);
+			await this.fireV1(routine, trigger, payload, options);
 		} else {
 			await this.fireV0(routine, trigger === "cron" || trigger === "manual" ? trigger : "manual");
 		}
@@ -166,6 +216,7 @@ export class RoutinesRunner {
 		routine: Routine,
 		trigger: "cron" | "manual" | "webhook" | "event",
 		payload: Record<string, unknown>,
+		options: { depth?: number } = {},
 	): Promise<void> {
 		let spec: RoutineSpec;
 		try {
@@ -196,6 +247,12 @@ export class RoutinesRunner {
 		if (decision.kind === "cancel") {
 			decision.toCancel.abort();
 		}
+		if (decision.kind === "queue") {
+			// Wait for the head of the queue to be released by the predecessor's
+			// finish() — never silently fall through into an immediate run.
+			log.info(`routine "${routine.name}" queued — waiting for running run to finish`);
+			await decision.release;
+		}
 
 		log.info(`firing V1 routine ${routine.name} (${spec.steps.length} steps, trigger=${trigger})`);
 		const config = loadConfig();
@@ -212,6 +269,23 @@ export class RoutinesRunner {
 				// so the embedded coding agent can't reach into the user's home
 				// for "context" it wasn't asked about.
 				agentSandboxRoot: path.join(path.dirname(config.dbPath), "routine-runs"),
+				onFinalize: (data) => {
+					// routine_finished event: every run of a V1 routine (including
+					// cancelled/failed/aborted) emits the event so downstream
+					// routines can filter on status/abort_reason. Fire-and-forget.
+					void dispatchEvent(
+						{
+							source: "routine_finished",
+							type: "finished",
+							routine_id: routine.id,
+							run_id: run.id,
+							status: data.status,
+							abort_reason: data.abortReason ?? null,
+						},
+						this,
+						{ depth: options.depth ?? 0 },
+					).catch((err) => log.warn(`routine_finished dispatch failed: ${String(err)}`));
+				},
 			});
 		} catch (err) {
 			log.error(`V1 pipeline threw for ${routine.id}`, err);

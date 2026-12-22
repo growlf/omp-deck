@@ -347,3 +347,60 @@ describe("optimistic bubble — user lifecycle", () => {
 		expect(s.optimisticBubble).not.toBeNull();
 	});
 });
+
+describe("session_updated external preservation", () => {
+	test("snapshot without external preserves prior state.external (true)", () => {
+		const state: SessionUi = initSession({
+			sessionId: "s1",
+			cwd: "/tmp/x",
+			isStreaming: true,
+			messages: [],
+			todoPhases: [],
+			external: true,
+		});
+		const next = applyEvent(state, {
+			type: "session_updated",
+			snapshot: {
+				sessionId: "s1",
+				sessionName: "renamed",
+				thinkingLevel: "high",
+				model: "m",
+				// no `external` field — must NOT clobber the prior true
+			},
+		} as never);
+		expect(next.external).toBe(true);
+		expect(next.sessionName).toBe("renamed");
+	});
+
+	test("snapshot with external: true sets it (prior undefined)", () => {
+		const state = fresh(); // no external — undefined
+		expect(state.external).toBeUndefined();
+		const next = applyEvent(state, {
+			type: "session_updated",
+			snapshot: { sessionId: "s1", sessionName: "x", thinkingLevel: "low", model: "m", external: true },
+		} as never);
+		expect(next.external).toBe(true);
+	});
+
+	test("snapshot with external: false wins over prior true (explicit false)", () => {
+		const state: SessionUi = initSession({
+			sessionId: "s1",
+			cwd: "/tmp/x",
+			isStreaming: true,
+			messages: [],
+			todoPhases: [],
+			external: true,
+		});
+		const next = applyEvent(state, {
+			type: "session_updated",
+			snapshot: { sessionId: "s1", sessionName: "x", thinkingLevel: "low", model: "m", external: false },
+		} as never);
+		expect(next.external).toBe(false);
+	});
+
+	test("session_updated with no snapshot returns state unchanged", () => {
+		const state = fresh();
+		const next = applyEvent(state, { type: "session_updated" } as never);
+		expect(next).toBe(state);
+	});
+});

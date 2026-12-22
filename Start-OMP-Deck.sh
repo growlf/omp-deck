@@ -1,42 +1,41 @@
 #!/usr/bin/env bash
-# Start-OMP-Deck.sh — manage the omp-deck stack.
+# Start-OMP-Deck.sh — manage omp-deck.
 #
-# Dev (default): source mounts + host-only KB, skills, agents, commands and
-# read-only prod-store mirrors (models.yml, config.yml, omp-native.js,
-# marketplaces.json). State lives in ./.deck-dev/{data,agent,workspace} (or the
-# OMP_DECK_DEV_* paths from .env). agent.db: dev-owned, seeded once from the
-# prod store on first boot (never re-seeded).
+# Default path (direct install): the deck runs as a Bun process on this machine —
+# no container. `start` (default) launches it detached — log + pidfile in the
+# data dir — `foreground` runs it in the foreground (Ctrl+C to stop). State lives
+# in ~/.omp-deck (or OMP_DECK_DATA_DIR): deck.db, uploads/, the managed .env, the
+# server log and pidfile. The deck uses the same agent data as the omp CLI (the
+# owner's ~/.omp/agent and ~/kb) — one process tree, one set of sessions.
 #
-# Prod (`start prod`): the owner's $HOME (.env-resolved via OMP_DECK_HOST_HOME)
-# mounted read-write at the same path — the deck is a web-reflection of the CLI.
-# Everything the CLI can see (agent config, sessions, skills, projects,
-# documents, kb, ...) is accessible. The container runs as uid:gid 1000 (the
-# owner's own identity) — no supplemental users, no sudo. Still managed:
-# the deck's own state (deck.db + the managed .env) lives in ./data and the
-# SSL cert dir is read-only. Host networking binds 127.0.0.1 by default
-# (OMP_DECK_HOST in .env overrides); set OMP_DECK_AUTH_PASSWORD to enable the
-# shared-password gate (/login), or front it with a proxy that enforces auth.
+# Docker path (optional, explicit — the container stack is NOT the default):
+# `start dev` brings up the dev stack (piecewise read-only prod-store mirrors +
+# a dev-owned workspace in ./.deck-dev/..., prod DB seeded once). `start prod`
+# mounts the owner's $HOME read-write at the same path (SSL + managed state) —
+# see docker-compose.yml. Both stay available; nothing else cites them as the
+# main path.
 #
 # The .env file (gitignored) is read for host-path resolution ONLY, never
-# executed. Compose reads the same .env itself. Missing files/dirs fail fast
-# with instructions — prod config files are never auto-created.
+# executed. Docker Compose reads the same .env itself; the direct path does not
+# need it (it reads the exported shell environment directly). Missing files/dirs
+# fail fast with instructions — prod config files are never auto-created.
 #
-# Args: start | start prod | start dev | stop | status | logs | foreground | check
-#   start [dev|prod]  dev: ensure dirs + touch empty sidecar files (zero-byte)
-#                     + seed the dev agent.db once; prod: ensure the managed
-#                     state dir (the home mount is required, never auto-created)
-#                     then: docker compose up -d --build
-#   foreground        same as `start dev`, foreground (Ctrl+C to stop)
-#   stop              docker compose down
-#   status            container status
-#   logs              tail server log
-#   check             read-only preflight for BOTH stacks — resolves every
-#                     mount source from .env, prints ok/FAIL/!! per path,
-#                     never writes anything, exit 1 on any failure
+# Args: start [direct|dev|prod] | foreground | stop [direct|dev|prod] | status [direct|dev|prod] | logs [direct|dev|prod] | check
+#   start (default)  direct install, detached: bun server via bin/omp-deck.mjs
+#   start direct     same as `start`
+#   start dev        docker dev stack (optional)
+#   start prod       docker prod stack (optional)
+#   foreground       direct install in the foreground (Ctrl+C to stop)
+#   stop  (default)  direct install (kill pidfile pid); stop dev|prod  docker down
+#   status (default) direct install: pid + data dir + URL; status dev|prod  docker ps
+#   logs  (default)  tail the direct-install server log; logs dev|prod  docker logs
+#   check            direct + prod + dev preflight — read-only, exits 1 on any failure
 
 set -euo pipefail
 
 cd "$(dirname "$0")"
+# Pure helpers (direct_data_dir / direct_url) — see launcher-lib.sh.
+source "$(dirname "$0")/launcher-lib.sh"
 
 COMPOSE_DEV=(docker compose -f docker-compose.yml -f docker-compose.dev.yml)
 COMPOSE_PROD=(docker compose -f docker-compose.yml)
@@ -144,6 +143,161 @@ touch_sidecars() { # db_path
       fi
     fi
   done
+}
+
+# ── direct install (default path) ───────────────────────────────────────────
+# Direct install is the default: the deck runs as a bun process on this machine.
+# Resolution mirrors bin/omp-deck.mjs — OMP_DECK_DATA_DIR, else ~/.omp-deck.
+# No .env is read; the exported shell environment wins, exactly like the shim.
+
+# The pure URL/path helpers are sourced from launcher-lib.sh (unit-tested
+# by launcher-lib.test.mjs): direct_data_dir / direct_url.
+
+preflight_direct() {
+  # $1: "start" (default) | "check" — check mode is read-only: it never creates
+  # anything, so a missing data dir reports as a note, not a created dir.
+  local mode="${1:-start}"
+  echo
+  echo "direct install (bun) — defaults"
+
+  if command -v bun >/dev/null 2>&1; then pass "bun" "$(command -v bun)"; else fail "bun" "not on PATH — install via https://bun.sh (see the README)"; fi
+
+  if [ -f apps/server/src/index.ts ]; then pass "server entry" "apps/server/src/index.ts"; else fail "server entry" "apps/server/src/index.ts — not found (broken checkout?)"; fi
+  if [ -d node_modules ]; then pass "node_modules" "./node_modules"; else fail "node_modules" "./node_modules — run bun install"; fi
+
+  local dist="${OMP_DECK_WEB_DIST:-./apps/web/dist}"
+  if [ -f "$dist/index.html" ]; then pass "web dist" "$dist"; else fail "web dist" "$dist — run bun run build (or set OMP_DECK_WEB_DIST)"; fi
+
+  local dir
+  dir="$(direct_data_dir)"
+  if [ -d "$dir" ]; then
+    pass "data dir" "$dir"
+  elif [ "$mode" = "check" ]; then
+    pass "data dir" "$dir (absent — created at start)"
+  elif mkdir -p "$dir" 2>/dev/null; then
+    pass "data dir" "$dir (created)"
+  else
+    fail "data dir" "$dir — not creatable; set OMP_DECK_DATA_DIR"
+  fi
+
+  pass "url" "$(direct_url) — the deck serves the web UI here"
+  summary "direct"
+}
+
+start_direct() {
+  local dir pidfile log url old_pid pid attempt
+  dir="$(direct_data_dir)"
+  pidfile="$dir/server.pid"
+  log="$dir/server.log"
+  url="$(direct_url)"
+
+  if [ -f "$pidfile" ]; then
+    old_pid="$(cat "$pidfile" 2>/dev/null || true)"
+    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+      echo "omp-deck is already running (pid $old_pid) at $url"
+      return 0
+    fi
+    rm -f "$pidfile"
+  fi
+
+  if ! preflight_direct; then
+    echo "Direct preflight failed — fix the paths above and re-run."
+    return 1
+  fi
+
+  mkdir -p "$dir"
+  rm -f "$log"
+  # setsid: detach into a new session. A plain nohup'd background job keeps
+  # the launcher's process group — tooling that tracks jobs kills it after
+  # its deadline, and the deck dies with the caller. The deck must outlive
+  # the launcher it was started from.
+  setsid node bin/omp-deck.mjs </dev/null >>"$log" 2>&1 &
+  pid=$!
+  echo "$pid" >"$pidfile"
+  echo "Deck starting (direct) — pid $pid — log: $log"
+
+  # Health can be answered by ANOTHER server on the same port (e.g. an
+  # already-running deck). A healthy health check alone proves nothing —
+  # check the pid stays alive, and let it settle, before declaring success.
+  local answered=0
+  for attempt in $(seq 1 30); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      break
+    fi
+    if curl -fsSk "$url/api/health" >/dev/null 2>&1; then
+      answered=1
+      sleep 2
+      if kill -0 "$pid" 2>/dev/null; then
+        echo "Deck up (direct) at $url — pid $pid"
+        open "$url" 2>/dev/null || true
+        return 0
+      fi
+      break
+    fi
+    sleep 0.5
+  done
+
+  echo "Deck failed to start — the server exited before answering or never answered. Tail the log:"
+  tail -20 "$log" 2>/dev/null
+  rm -f "$pidfile"
+  return 1
+}
+
+stop_direct() {
+  local dir pidfile pid attempt
+  dir="$(direct_data_dir)"
+  pidfile="$dir/server.pid"
+  if [ ! -f "$pidfile" ]; then
+    echo "Direct-installed omp-deck is not running (no pidfile at $pidfile)."
+    return 0
+  fi
+  pid="$(cat "$pidfile" 2>/dev/null || true)"
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    echo "Stopping omp-deck (pid $pid)…"
+    kill "$pid" 2>/dev/null || true
+    for attempt in $(seq 1 20); do
+      if ! kill -0 "$pid" 2>/dev/null; then break; fi
+      sleep 0.5
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "PID $pid is still alive after SIGTERM — kill it manually (kill $pid)."
+      rm -f "$pidfile"
+      return 1
+    fi
+    echo "Stopped."
+  else
+    echo "Direct-installed omp-deck is not running (pidfile points at a dead pid)."
+  fi
+  rm -f "$pidfile"
+}
+
+status_direct() {
+  local dir pidfile pid
+  dir="$(direct_data_dir)"
+  pidfile="$dir/server.pid"
+  if [ -f "$pidfile" ]; then
+    pid="$(cat "$pidfile" 2>/dev/null || true)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      echo "omp-deck (direct) is running — pid $pid"
+      echo "  url:  $(direct_url)"
+      echo "  log:  $dir/server.log"
+      echo "  data: $dir"
+      return 0
+    fi
+  fi
+  echo "omp-deck (direct) is not running (no live pidfile at $pidfile)"
+  return 0
+}
+
+logs_direct() {
+  local dir log
+  dir="$(direct_data_dir)"
+  log="$dir/server.log"
+  if [ -f "$log" ]; then
+    tail -n 100 "$log"
+  else
+    echo "No log file at $log — the deck has not been started yet."
+  fi
 }
 
 # ── .env-resolved sources ──────────────────────────────────────────────────
@@ -282,59 +436,63 @@ CMD="${1:-start}"
 
 case "$CMD" in
   start)
-    TARGET="${2:-dev}"
-    [ "$TARGET" = "dev" ] || [ "$TARGET" = "prod" ] || {
-      echo "Usage: $0 start [dev|prod] | foreground | stop | status | logs | check"
-      exit 1
-    }
-    if [ "$TARGET" = "prod" ]; then
-      echo "Starting omp-deck on $(env_var OMP_DECK_HOST 127.0.0.1) (prod; binds host network)"
-      if [ -z "$(env_var OMP_DECK_AUTH_PASSWORD)" ]; then
-        echo "  gate: OFF — OMP_DECK_AUTH_PASSWORD is unset (everything served on the bind address)"
-      else
-        echo "  gate: ON — OMP_DECK_AUTH_PASSWORD set (/login required)"
-      fi
+    TARGET="${2:-direct}"
+    case "$TARGET" in
+      direct)
+        start_direct
+        ;;
+      dev)
+        dev_ensure_dirs
+        touch_sidecars "$dev_db"
+        dev_seed_db
+        if ! preflight_dev; then
+          echo "Dev preflight failed — fix the paths above (see .env.example) and re-run."
+          exit 1
+        fi
+        echo "Starting omp-deck on 127.0.0.1:5174 (docker dev)"
+        "${COMPOSE_DEV[@]}" up -d --build
+        echo "Deck up at $DECK_URL (dev)."
+        open "$DECK_URL" 2>/dev/null || true
+        ;;
+      prod)
+        echo "Starting omp-deck on $(env_var OMP_DECK_HOST 127.0.0.1) (docker prod; binds host network)"
+        if [ -z "$(env_var OMP_DECK_AUTH_PASSWORD)" ]; then
+          echo "  gate: OFF — OMP_DECK_AUTH_PASSWORD is unset (everything served on the bind address)"
+        else
+          echo "  gate: ON — OMP_DECK_AUTH_PASSWORD set (/login required)"
+        fi
 
-      # managed state only — prod files are never created
-      mkdir -p "$data_path"
-      if ! preflight_prod; then
-        echo "Prod preflight failed — fix the paths above (see .env.example) and re-run."
+        # managed state only — prod files are never created
+        mkdir -p "$data_path"
+        if ! preflight_prod; then
+          echo "Prod preflight failed — fix the paths above (see .env.example) and re-run."
+          exit 1
+        fi
+        "${COMPOSE_PROD[@]}" up -d --build
+        prod_url="https://$(env_var OMP_DECK_HOST 127.0.0.1):5173/"
+        echo "Deck up (prod). Web on $prod_url (self-signed HTTPS)."
+        open "$prod_url" 2>/dev/null || true
+        ;;
+      *)
+        echo "Usage: $0 start [direct|dev|prod] | foreground | stop [direct|dev|prod] | status [direct|dev|prod] | logs [direct|dev|prod] | check"
         exit 1
-      fi
-      "${COMPOSE_PROD[@]}" up -d --build
-      prod_url="https://$(env_var OMP_DECK_HOST 127.0.0.1):5173/"
-      echo "Deck up (prod). Web on $prod_url (self-signed HTTPS)."
-      open "$prod_url" 2>/dev/null || true
-      exit 0
-    fi
-
-    # dev
-    dev_ensure_dirs
-    touch_sidecars "$dev_db"
-    dev_seed_db
-    if ! preflight_dev; then
-      echo "Dev preflight failed — fix the paths above (see .env.example) and re-run."
-      exit 1
-    fi
-    echo "Starting omp-deck on 127.0.0.1:5174 (dev)"
-    "${COMPOSE_DEV[@]}" up -d --build
-    echo "Deck up at $DECK_URL (dev)."
-    open "$DECK_URL" 2>/dev/null || true
+        ;;
+    esac
     ;;
 
   foreground)
-    echo "Foreground (dev) — Ctrl+C to stop"
-    dev_ensure_dirs
-    touch_sidecars "$dev_db"
-    dev_seed_db
-    if ! preflight_dev; then
-      echo "Dev preflight failed — fix the paths above (see .env.example) and re-run."
+    echo "Foreground (direct) — Ctrl+C to stop"
+    if ! preflight_direct; then
+      echo "Direct preflight failed — fix the paths above and re-run."
       exit 1
     fi
-    "${COMPOSE_DEV[@]}" up --build
+    exec node bin/omp-deck.mjs
     ;;
 
   check)
+    FAILURES=(); WARNINGS=()
+    direct_ok=1
+    preflight_direct check || direct_ok=0
     FAILURES=(); WARNINGS=()
     prod_ok=1
     preflight_prod || prod_ok=0
@@ -343,30 +501,65 @@ case "$CMD" in
     preflight_dev || dev_ok=0
     echo
     echo "Summary:"
-    if [ "$prod_ok" = 1 ] && [ "$dev_ok" = 1 ]; then
-      echo "  prod + dev both preflight OK — safe to start"
+    if [ "$direct_ok" = 1 ] && [ "$prod_ok" = 1 ] && [ "$dev_ok" = 1 ]; then
+      echo "  direct + prod + dev all preflight OK — safe to start"
       exit 0
     fi
+    [ "$direct_ok" = 0 ] && echo "  direct preflight FAILED"
     [ "$prod_ok" = 0 ] && echo "  prod preflight FAILED"
     [ "$dev_ok" = 0 ] && echo "  dev preflight FAILED"
     exit 1
     ;;
 
   stop)
-    echo "Stopping omp-deck"
-    "${COMPOSE_DEV[@]}" down
+    TARGET="${2:-direct}"
+    case "$TARGET" in
+      direct)
+        stop_direct
+        ;;
+      dev)
+        echo "Stopping omp-deck (docker dev)"
+        "${COMPOSE_DEV[@]}" down
+        ;;
+      prod)
+        echo "Stopping omp-deck (docker prod)"
+        "${COMPOSE_PROD[@]}" down
+        ;;
+      *)
+        echo "Usage: $0 stop [direct|dev|prod]"
+        exit 1
+        ;;
+    esac
     ;;
 
   status)
-    "${COMPOSE_DEV[@]}" ps
+    TARGET="${2:-direct}"
+    case "$TARGET" in
+      direct) status_direct ;;
+      dev)    "${COMPOSE_DEV[@]}" ps ;;
+      prod)   "${COMPOSE_PROD[@]}" ps ;;
+      *)
+        echo "Usage: $0 status [direct|dev|prod]"
+        exit 1
+        ;;
+    esac
     ;;
 
   logs)
-    "${COMPOSE_DEV[@]}" logs --tail=100 server
+    TARGET="${2:-direct}"
+    case "$TARGET" in
+      direct) logs_direct ;;
+      dev)    "${COMPOSE_DEV[@]}" logs --tail=100 server ;;
+      prod)   "${COMPOSE_PROD[@]}" logs --tail=100 server ;;
+      *)
+        echo "Usage: $0 logs [direct|dev|prod]"
+        exit 1
+        ;;
+    esac
     ;;
 
   *)
-    sed -n '2,25p' "$0"  # usage header
+    sed -n '2,32p' "$0"  # usage header
     exit 1
     ;;
 esac

@@ -3,8 +3,10 @@ rem Convenience launcher for the omp-deck dev stack on Windows — sibling of
 rem Start-OMP-Deck.sh (macOS/Linux). Same behavior: start the dev stack
 rem (docker), open the deck in the browser, or manage the stack.
 rem
-rem The dev service runs ONLY in the docker stack — this never starts
-rem anything on the host. There is no host-side dev mode.
+rem NOTE: the direct install (bun on the host, `Start-OMP-Deck.sh` or
+rem `bin/omp-deck.mjs`) is the default path. This .cmd is an optional,
+rem docker-only dev tool — the dev service runs ONLY in the docker stack.
+rem There is no host-side dev mode in this script.
 setlocal enabledelayedexpansion
 
 cd /d "%~dp0"

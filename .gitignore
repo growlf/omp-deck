@@ -104,9 +104,18 @@ apps/web/ssl/
 /Pictures/
 
 # Machine-local / local-only artifacts (session hygiene + curated plan/log)
+# Handoff focus notes — machine-local, rendered into session start by the
+# session-start hook; never committed.
+/docs/plans/*handoff*.md
 .aiyama
 .aiyama-session.json
 .githooks/
 .pi/
 PLAN.md
 SESSION-LOG.md
+
+# Playwright E2E scratch (global-setup output, storageState, temp DB)
+e2e/.tmp/
+
+# Playwright test artifact scratch (traces, error context — failed runs only)
+test-results/

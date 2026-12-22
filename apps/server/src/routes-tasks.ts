@@ -19,6 +19,8 @@ import type {
 
 import { logger } from "./log.ts";
 import { broadcastBus } from "./broadcast-bus.ts";
+import type { RoutinesRunner } from "./routines-runner.ts";
+import { dispatchEvent } from "./routines/events.ts";
 import {
 	createState,
 	createTask,
@@ -40,7 +42,7 @@ function notifyTasksChanged(): void {
 	broadcastBus.broadcast({ type: "tasks_changed" });
 }
 
-export function buildTasksRouter(): Hono {
+export function buildTasksRouter(runner: RoutinesRunner): Hono {
 	const app = new Hono();
 
 	// ─── Tasks ─────────────────────────────────────────────────────────────
@@ -63,14 +65,19 @@ export function buildTasksRouter(): Hono {
 		if (!body.title || typeof body.title !== "string") {
 			return c.json({ error: "title is required" }, 400);
 		}
+		let task;
 		try {
-			const task = createTask(body);
-			notifyTasksChanged();
-			return c.json(task, 201);
+			task = createTask(body);
 		} catch (err) {
 			log.error(`createTask failed`, err);
 			return c.json({ error: String(err) }, 400);
 		}
+		notifyTasksChanged();
+		void dispatchEvent(
+			{ source: "deck_task", type: "created", task_id: task.id, title: task.title },
+			runner,
+		).catch((err: unknown) => log.warn(`deck_task dispatch failed: ${String(err)}`));
+		return c.json(task, 201);
 	});
 
 	app.get("/tasks/:id", (c) => {
@@ -114,9 +121,25 @@ export function buildTasksRouter(): Hono {
 			return c.json({ error: "stateId and numeric index required" }, 400);
 		}
 		try {
+			const prior = getTask(c.req.param("id"));
 			const moved = moveTask(c.req.param("id"), body.stateId, body.index);
 			if (!moved) return c.json({ error: "task not found" }, 404);
 			notifyTasksChanged();
+			// One `moved` event per cross-column move — same-column reorders stay a
+			// pure broadcast (no event, no state change to announce).
+			if (prior && prior.stateId !== moved.stateId) {
+				void dispatchEvent(
+					{
+						source: "deck_task",
+						type: "moved",
+						task_id: moved.id,
+						from_state_id: prior.stateId,
+						to_state_id: moved.stateId,
+						title: moved.title,
+					},
+					runner,
+				).catch((err: unknown) => log.warn(`deck_task dispatch failed: ${String(err)}`));
+			}
 			return c.json(moved);
 		} catch (err) {
 			log.error(`moveTask failed`, err);

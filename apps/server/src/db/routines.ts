@@ -435,3 +435,22 @@ export function getRun(runId: string): RoutineRun | undefined {
 		.get(runId) as RunRow | null;
 	return row ? rowToRun(row) : undefined;
 }
+
+/**
+ * Runs whose `ended_at` is still NULL. Used by boot recovery at server start:
+ * any such row was started by a prior process that never finalized it (killed
+ * or crashed mid-run) and is finalized with `abort_reason='failure'`.
+ */
+export function listInFlightRuns(): RoutineRun[] {
+	const rows = getDb()
+		.query<RunRow, []>(
+			`SELECT id, routine_id, started_at, ended_at, exit_code, stdout_excerpt, stderr_excerpt, error, trigger,
+			        trigger_payload, total_llm_tokens, total_llm_cost_micros, aborted_at, abort_reason,
+			        step_count_total, step_count_failed
+			 FROM routine_runs
+			 WHERE ended_at IS NULL
+			 ORDER BY started_at DESC`,
+		)
+		.all() as RunRow[];
+	return rows.map(rowToRun);
+}

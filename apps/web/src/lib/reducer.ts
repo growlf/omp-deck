@@ -106,6 +106,7 @@ export function applyEvent(state: SessionUi, event: AgentSessionEventJson): Sess
 				model: snap.model,
 				sessionName: snap.sessionName,
 				thinkingLevel: snap.thinkingLevel,
+				external: snap.external ?? state.external,
 			};
 		}
 

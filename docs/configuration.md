@@ -19,11 +19,13 @@ See [.env.example](../.env.example) for a copy-paste template with comments.
 
 ## Where the managed `.env` lives
 
-| OS | Path | Override |
+| Deployment | Path | Override |
 |---|---|---|
-| Windows | `%LOCALAPPDATA%\omp-deck\.env` | `OMP_DECK_DATA_DIR=…` |
-| Linux | `$XDG_CONFIG_HOME/omp-deck/.env` (defaults to `~/.config/omp-deck/.env`) | `OMP_DECK_DATA_DIR=…` |
-| macOS | `~/.config/omp-deck/.env` | `OMP_DECK_DATA_DIR=…` |
+| CLI (direct install) — **default** | `~/.omp-deck/.env` (default; shim-owned, no cwd fallback) | `OMP_DECK_DATA_DIR` / `OMP_DECK_DB_PATH` |
+| Container (prod) — optional | `/data/omp-deck/.env` (host: `./data/.env`) | `OMP_DECK_DB_PATH` / `OMP_DECK_DATA_DIR` (both are set by compose — `.env` cannot override them) |
+| Container (dev) — optional | `/data/omp-deck/.env` (host: `./.deck-dev/data/.env`) | `OMP_DECK_DB_PATH` is set by compose (`.env` cannot override it) |
+
+The managed `.env` is always `<dataDir>/.env`, where `<dataDir>` is `OMP_DECK_DATA_DIR` (trimmed), else `~/.omp-deck` — it is never derived from `OMP_DECK_DB_PATH`. The direct-install shim (`bin/omp-deck.mjs`) sets `OMP_DECK_DATA_DIR` to `~/.omp-deck` (override `OMP_DECK_DATA_DIR`) and `OMP_DECK_DB_PATH` to `<dataDir>/deck.db` by default, so the managed `.env` lands in `~/.omp-deck/.env` and the server logs/pidfile/uploads/drafts live alongside it.
 
 The same directory holds:
 
@@ -31,9 +33,23 @@ The same directory holds:
   Values are never logged.
 - `telegram-bridge.db` — chat→session map (only when the bridge runs).
 
-## Container deployments
+## Direct install (default)
 
-Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
+The default path is a bun process on the host — no container. The repo ships two entry points:
+
+- `bin/omp-deck.mjs` — the foreground shim (`node bin/omp-deck.mjs`). It resolves the data dir (`OMP_DECK_DATA_DIR`, default `~/.omp-deck`), exports `OMP_DECK_DB_PATH`, `OMP_DECK_UPLOADS_ROOT`, `OMP_DECK_WEB_DIST` (the built SPA at `apps/web/dist` — built once with `bun run build`), `OMP_DECK_DEFAULT_CWD`, `OMP_DECK_STARTER_SKILLS_DIR`, `OMP_DECK_STARTER_EXTENSIONS_DIR`, and spawns `bun apps/server/src/index.ts`. It refuses to start without bun on PATH and prints an actionable message.
+- `bash Start-OMP-Deck.sh` — the launcher: `start` (default) brings it up detached (log + pidfile in the data dir), `foreground` runs it in the terminal, `stop`/`status`/`logs` manage the detached process, `check` runs the preflight.
+
+- Ports: `8788` — server + web UI on one port (the server serves the built web bundle itself; **there is no separate Vite process** — that surface is for the optional container path and for `bun run dev`).
+- Web served by the server from the built `apps/web/dist` — plain HTTP by default. Self-signed TLS (HTTPS from `apps/web/ssl/`, same CA model as the container prod path) is used when `server.pem` + `server-key.pem` are present and not in dev.
+- Host binding: `OMP_DECK_HOST` (default `127.0.0.1`, loopback). Set `OMP_DECK_HOST=0.0.0.0` to expose it beyond loopback — in which case set `OMP_DECK_AUTH_PASSWORD` (or front it with a proxy/tunnel) at the same time.
+- Config files (the agent dir, the KB) are never auto-created — the launcher fails loudly if bun/node_modules/dist are missing; only managed state (the data dir itself) is auto-created at start. The managed `.env` is created on first boot inside the data dir.
+
+**Development (direct, on host).** `bun run dev` in a git worktree: the server runs `bun --hot` and Vite serves the SPA on `5173` (proxied to the server port, which follows `OMP_DECK_PORT`/`OMP_DECK_HOST`). Development runs against the same `~/.omp/agent` + `~/kb` as the production deck — nothing is isolated.
+
+## Container deployments (optional)
+
+Web URLs: `https://127.0.0.1:5173` (prod — self-signed, Vite serves TLS from `apps/web/ssl/`) · `http://127.0.0.1:5174` (dev — plain HTTP, `OMP_DECK_DEV=1`).
 
 **Prod** — `docker compose up -d --build` from the repo root. Runs host networking — no `ports:` section; the server binds OMP_DECK_HOST directly to host interfaces (the default compose file binds `127.0.0.1` — loopback only):
 
@@ -45,17 +61,19 @@ Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
   web half), `OMP_DECK_KB_ROOT=$HOME/kb` (resolved from `$HOME`),
   `OMP_DECK_DATA_DIR=/data/omp-deck`, `OMP_DECK_DB_PATH=/data/omp-deck/deck.db`,
   `NODE_ENV=production`, `LOG_LEVEL=info`.
-- Web served by Vite: `http://127.0.0.1:5173`. The image ships an optional shared-password gate — set `OMP_DECK_AUTH_PASSWORD` to require a login before anything serves (or front it with Tailscale/SSH tunnel/a proxy). When you bind beyond loopback (`OMP_DECK_HOST=0.0.0.0`), set the gate (or the proxy) at the same time.
+- Web served by Vite: `https://127.0.0.1:5173` (browser will warn on the self-signed cert — accept once). The image ships an optional shared-password gate — set `OMP_DECK_AUTH_PASSWORD` to require a login before anything serves (or front it with Tailscale/SSH tunnel/a proxy). When you bind beyond loopback (`OMP_DECK_HOST=0.0.0.0`), set the gate (or the proxy) at the same time.
 - Config files (everything under `$HOME` — agent config, sessions, skills, projects) are never auto-created — the launcher fails loudly if the home or the agent dir is missing. Only managed state (`./data`, `./.deck-dev/`) is auto-created at start.
 
-**Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). Runs host networking — no `ports:` section; dev sets `OMP_DECK_HOST=127.0.0.1` so the server binds the host loopback only; plain HTTP by default — HTTPS when dev certs exist under `apps/web/ssl/` (`ca`/`server`/`server-key.pem`), in which case Vite serves HTTPS:
+**Dev** — `bash Start-OMP-Deck.sh` (Windows: `Start-OMP-Deck.cmd`). Runs host networking — no `ports:` section; dev sets `OMP_DECK_HOST=127.0.0.1` so the server binds the host loopback only; plain HTTP by default (`OMP_DECK_DEV=1` — the prod `apps/web/ssl/` dir is never read in dev):
 
 - Ports: `8789` (server) + `5174` (Vite) — served on the host loopback, not published.
-- Data/agent/workspace live under `./.deck-dev/` by default — dev-owned, never prod's live data; override with `OMP_DECK_DEV_DATA_DIR` / `OMP_DECK_DEV_AGENT_DIR` / `OMP_DECK_DEV_WORKSPACE`. `agent.db` (+ WAL/shm) seeded once by the launcher from the prod store (`$OMP_DECK_HOST_HOME/.omp/agent/agent.db`) on first boot, never re-seeded once it exists. The real `./kb`, `./skills`, `./agent/{agents,commands,models.yml,config.yml}` bind-mount READ-ONLY; dev workspace is `./.deck-dev/workspace`.
+- Data/agent/workspace live under `./.deck-dev/` by default — dev-owned, never prod's live data; override with `OMP_DECK_DEV_DATA_DIR` / `OMP_DECK_DEV_AGENT_DIR` / `OMP_DECK_DEV_WORKSPACE`. `agent.db` (+ WAL/shm) seeded once by the launcher from the prod store (`$OMP_DECK_HOST_HOME/.omp/agent/agent.db`) on first boot, never re-seeded once it exists. The real KB, skills, agents, commands, `models.yml`, `config.yml`, `omp-native.js`, plugins, `marketplaces.json`, `Projects/`, `Documents`, `Downloads`, `Pictures` bind-mount READ-ONLY — each from the matching `OMP_DECK_*_HOST` in the repo `.env` (`OMP_DECK_KB_HOST` · `OMP_DECK_SKILLS_HOST` · `OMP_DECK_AGENTS_HOST` · `OMP_DECK_COMMANDS_HOST` · `OMP_DECK_MODELS_YML_HOST` · `OMP_DECK_CONFIG_YML_HOST` · `OMP_DECK_EXTENSION_HOST` · `OMP_DECK_PLUGINS_HOST` · `OMP_DECK_MARKETPLACES_HOST` · `OMP_DECK_PROJECTS_BASE_DIR` · `OMP_DECK_DOCS_HOST` · `OMP_DECK_DOWNLOADS_HOST` · `OMP_DECK_PICTURES_HOST`), all defaulting repo-relative; dev workspace is `./.deck-dev/workspace`.
 - Web served by Vite: `http://127.0.0.1:5174`. Stop via the launcher.
 
 **`.env` story.** Two layers, different files:
-- The repo-root `.env` (gitignored) is the compose-level override — `docker compose` interpolates it against the worktree's `docker-compose.yml`. `.env.example` (committed) documents what it can carry: the host-level bind-mount vars (`OMP_DECK_HOST_HOME` — the owner's home, the one RW mount · `OMP_DECK_SSL_DIR_HOST` · `OMP_DECK_DATA`), plus the dev-only `OMP_DECK_DEV_DATA_DIR` / `OMP_DECK_DEV_WORKSPACE` / `OMP_DECK_DEV_AGENT_DIR`), not the container-side runtime `OMP_DECK_*` values (those live in the compose file).
+- The repo-root `.env` (gitignored) is the compose-level override — `docker compose` interpolates it against the worktree's `docker-compose.yml`. `.env.example` (committed) documents what it can carry: the host-level bind-mount and host vars (`OMP_DECK_HOST_HOME` — the owner's home, the one RW mount · `OMP_DECK_SSL_DIR_HOST` · `OMP_DECK_DATA` · `OMP_DECK_HOST` · `OMP_DECK_AUTH_PASSWORD`), the dev-only `OMP_DECK_DEV_DATA_DIR` / `OMP_DECK_DEV_WORKSPACE` / `OMP_DECK_DEV_AGENT_DIR`, the 13 dev RO-mirror vars (`OMP_DECK_KB_HOST`, `OMP_DECK_SKILLS_HOST`, `OMP_DECK_AGENTS_HOST`, `OMP_DECK_COMMANDS_HOST`, `OMP_DECK_MODELS_YML_HOST`, `OMP_DECK_CONFIG_YML_HOST`, `OMP_DECK_EXTENSION_HOST`, `OMP_DECK_PLUGINS_HOST`, `OMP_DECK_MARKETPLACES_HOST`, `OMP_DECK_PROJECTS_BASE_DIR`, `OMP_DECK_DOCS_HOST`, `OMP_DECK_DOWNLOADS_HOST`, `OMP_DECK_PICTURES_HOST`), and the provider keys (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`), not the container-side runtime `OMP_DECK_*` values (ports, KB root, data dir, log level — all of which live in the compose file and are not `.env`-editable).
+
+Note on the direct install: the repo-root `.env` is compose-only — the direct install never reads it (the data dir is shim-owned with no cwd fallback). A stale repo-root `.env` with e.g. `OMP_DECK_AUTH_PASSWORD` has no effect on the direct path — the direct install honors only process env + the managed `.env` in the data dir. (Accepted as-is, 2026-12-19 — the repo-root `.env` may still be used for the optional container path. See `docs/plans/deck-server-direct-install.md`.)
 
 - Settings → Env UI writes the deck-managed `.env` inside the data dir (`<dataDir>/.env`, e.g. `./data/.env` on the host in the container) — the deck's own runtime layer, not the compose `.env`. It carries the `OMP_DECK_*` runtime overrides and takes effect after the server restarts, once any process-env override is removed.
 
@@ -76,7 +94,7 @@ Web URLs: `http://127.0.0.1:5173` (prod) · `http://127.0.0.1:5174` (dev).
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_DEFAULT_CWD` | `process.cwd()` | no | Working dir for new chat sessions. |
+| `OMP_DECK_DEFAULT_CWD` | owner home | no | Working dir for new chat sessions. |
 | `OMP_DECK_WORKSPACES` | _(none)_ | no | Comma-separated extra workspace roots shown in the picker. |
 
 Values set in the launching shell override the managed `.env`, so Settings → Workspaces changes have no effect while a shell value is set.
@@ -99,10 +117,13 @@ Values set in the launching shell override the managed `.env`, so Settings → W
 
 | Var | Default | Restart? | Notes |
 |---|---|---|---|
-| `OMP_DECK_DB_PATH` | `apps/server/data/deck.db` | yes | SQLite database path. Use absolute path in production. |
-| `OMP_DECK_DATA_DIR` | `%LOCALAPPDATA%/omp-deck` (Win) / `$XDG_CONFIG_HOME/omp-deck` (Unix) | yes | Directory for managed `.env`, audit log, bridge state. |
+| `OMP_DECK_DB_PATH` | `<cwd>/data/deck.db` | yes | SQLite database path. Containers set it explicitly (`/data/omp-deck/deck.db` prod, `/data/omp-deck/deck.dev.db` dev). Use absolute path in production. |
+| `OMP_DECK_DATA_DIR` | `~/.omp-deck` | yes | Directory for managed `.env`, audit log, bridge state. Set by the direct-install shim by default (`env-store`'s fallback matches); override `OMP_DECK_DATA_DIR`. Containers: `/data/omp-deck`. Not settable from `.env` (compose sets it). |
 | `OMP_DECK_DRAFTS_ROOT` | `<dataDir>/drafts` | yes | Directory of per-session draft JSON files (one file per session). |
-| `OMP_DECK_WEB_DIST` | auto-detected | yes | Static web bundle dir. Shipped prod/dev containers set it to `""` (explicit empty → serving disabled, no fallback), so the server serves no static dist and Vite owns the web half. |
+| `OMP_DECK_UPLOADS_ROOT` | `<dataDir>/uploads` | yes | Directory for per-session upload files. |
+| `OMP_DECK_WEB_DIST` | `undefined` (no fallback) | yes | Static web bundle dir. Containers set it to `""` (explicit empty → serving disabled, no fallback), so the server serves no static dist and Vite owns the web half. When unset: cwd-relative `public/`, `../web/dist`, `../../apps/web/dist`. |
+| `OMP_DECK_KB_ROOT` | `$HOME/kb` | yes | Knowledge base root. In the prod compose it is fixed to `$HOME/kb`. |
+| `OMP_DECK_ROADMAP_PATH` | `<repo>/ROADMAP.md` | no | Path to the roadmap file (the deck renders it as a view). Prod compose points it at the dev checkout's `ROADMAP.md` — override in the compose env if the fork lives elsewhere. |
 
 ### Logging
 
@@ -125,8 +146,11 @@ See [docs/telegram.md](./telegram.md) for the full bridge setup.
 
 ### Provider API keys
 
-Read by the omp SDK directly from `process.env`. The deck Settings UI shows
-them masked; reveal requires a loopback request.
+Read by the omp SDK directly from `process.env`. Set them in the host `.env`
+(compose passes them through) or in Settings → Env (managed `.env` at
+`<dataDir>/.env`). Either path wins over the other: the launching shell beats
+the managed file; a blank shell value counts as unset. The deck Settings UI
+shows them masked; reveal requires a loopback request.
 
 | Var | Sensitive? | Notes |
 |---|---|---|
@@ -139,6 +163,35 @@ them masked; reveal requires a loopback request.
 
 If you authenticated via `omp` CLI (OAuth), the SDK reads credentials from
 `~/.omp/agent/auth.db` instead of env vars. Either path works.
+
+### Maintenance gate
+
+The installed maintenance-gate extension nudges the agent toward the
+release/health milestones. The deck honors these by setting/skipping
+`OMP_DECK_ORG_ROOT` at boot and passes them through to new sessions.
+
+| Var | Default | Restart? | Notes |
+|---|---|---|---|
+| `OMP_DECK_MAINTENANCE_GATE_DISABLED` | _(unset — gate on)_ | no | Truthy disables the gate for new sessions (also skips auto-set `OMP_DECK_ORG_ROOT`). |
+| `OMP_MAINTENANCE_GATE_MIN_OP_MSGS` | `4` | no | Operator messages since last release event before the gate may fire again. |
+| `OMP_MAINTENANCE_GATE_MIN_RELEASE_AGE_MS` | `480000` | no | Wall-clock ms since last release event before the gate may fire again. |
+| `OMP_MAINTENANCE_GATE_FIRE_FLOOR_MS` | `1500000` | no | Wall-clock ms between consecutive fires (cross-session, disk-backed). |
+| `OMP_DECK_ORG_ROOT` | `~/kb` | no | Org root the gate anchors captures to. Auto-set by the server unless overridden or disabled. |
+
+### SDK agent dir & misc
+
+| Var | Default | Restart? | Notes |
+|---|---|---|---|
+| `PI_CODING_AGENT_DIR` | `~/.omp/agent/` | no | SDK agent tree (sessions, auth, skills, agents). Wins over the default; same convention the SDK documents. |
+| `OMP_DECK_MEMORY_ROOT` | `<dataDir>/memory` | no | Memory root (facts/sessions/preferences). Overridden by `OMP_DECK_DATA_DIR` when set. |
+| `OMP_DECK_DISABLE_UPDATE_CHECK` | _(unset)_ | no | Set truthy to disable the registry update check (locked-down hosts). |
+| `OMP_DECK_BUILD_SHA` | _(unset)_ | no | Build SHA stamped into the UI build label; set in the image build/CI. |
+| `OMP_DECK_KB_EXCLUDE_DIRS` | _(unset)_ | no | Comma-separated KB subdirs to exclude from walks. |
+| `OMP_DECK_WATCH_SKILLS` / `OMP_DECK_WATCH_MEMORY` / `OMP_DECK_WATCH_KB` | on | no | Set `0` to disable the corresponding filesystem watcher. |
+| `OMP_DECK_INSTALL_STARTER_SKILLS` / `OMP_DECK_INSTALL_STARTER_EXTENSIONS` | on | no | Set `0` to skip the auto-install of starter skills/extensions at boot. |
+| `OMP_DECK_STARTER_SKILLS_DIR` / `OMP_DECK_STARTER_EXTENSIONS_DIR` | _(unset)_ | no | Override the starter skills/extensions source directory. |
+| `OMP_BRIDGE_TELEGRAM_ENTRY` | _(unset)_ | bridge | Override the telegram bridge entry script/path. |
+| `OMP_DECK_DEV_DATA_DIR` / `OMP_DECK_DEV_WORKSPACE` / `OMP_DECK_DEV_AGENT_DIR` | repo-relative | no | Dev stack only — where dev-owned state lives (`./.deck-dev/{data,workspace,agent}`). Read by the compose overlay + launcher, never by the server. |
 
 ## Restart semantics
 

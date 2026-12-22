@@ -3,7 +3,7 @@
 ## High level
 
 ```
-Browser tabs (prod: Bun server :8788 + Vite :5173 · dev container: server :8789 + Vite :5174)
+Browser tabs (prod: direct install — Bun server :8788 serves the SPA · dev: bun run dev — Vite :5173 + server :8788)
    │  WS frames (subscribe / prompt / abort) + REST control plane
    ▼
 Bun server  (apps/server)
@@ -17,7 +17,7 @@ Bun server  (apps/server)
    ├─ MarketplaceService (lazy SDK MarketplaceManager wrapper)
    ├─ BridgeSupervisor (telegram and future messaging bridges)
    ├─ Routines runner (croner)
-   └─ Static file serving for the built web bundle (only when OMP_DECK_WEB_DIST resolves — Vite owns the web half)
+   └─ Static file serving for the built web bundle (the direct-install default; OMP_DECK_WEB_DIST — optional containers leave it empty and Vite owns the web half)
 ```
 
 ```
@@ -49,6 +49,17 @@ or to run sessions on different machines.
 
 Routes never import `@oh-my-pi/pi-coding-agent` directly. Everything
 sessions-related flows through `AgentBridge` or `SessionHandle`.
+
+## Two-way TUI ↔ GUI bridge (design — not shipped)
+
+The direct install is the posture this bridge assumes. The design (accepted
+2026-12-19, not yet implemented) is recorded in
+[docs/plans/two-way-tui-gui-bridge.md](./plans/two-way-tui-gui-bridge.md):
+the TUI creates a session via the deck (plannotator-style — local surface,
+late-arriving decision, nothing blocks), and the GUI can create sessions the
+TUI watches live. The gate change (token auth for external clients on
+`/api/*` and `/ws`, in place of the session cookie) is a repo-side
+prerequisite — see the plan doc.
 
 ## Frame model
 
@@ -145,16 +156,19 @@ Chat is fully store-driven because it needs cross-session state.
 
 ## Build outputs
 
-- `apps/web/dist/` — static bundle, served by the deck server only when
-  `OMP_DECK_WEB_DIST` resolves to it. The shipped prod and dev containers
-  serve no dist: Vite owns the web half (prod `5173`, dev `5174`), so the
-  containers set `OMP_DECK_WEB_DIST=""` — an explicit empty value is
-  authoritative and disables dist serving entirely (no fallback to the
-  cwd-relative layouts) — and the server shows its landing stub.
+- `apps/web/dist/` — static bundle, served by the deck server itself. The
+  direct install (shim `bin/omp-deck.mjs`) sets `OMP_DECK_WEB_DIST` to the
+  built SPA at `apps/web/dist` — build with `bun run build`
+  once; the server serves it on the same port as the API (`8788`). Dev
+  (`bun run dev`) uses Vite on `5173` instead. Optional containers set
+  `OMP_DECK_WEB_DIST=""` — an explicit empty value is authoritative and
+  disables dist serving entirely (no fallback to the cwd-relative layouts);
+  Vite owns the web half there.
 - `apps/server/dist/` — bundled server (`bun build --target=bun`). Not used
-  by the shipped containers: prod runs `bun run serve` (server + Vite) and
-  dev runs `bun run dev` (`bun --hot` + Vite HMR, bind-mounted repo). They
-  are the supported workflows; no dist is built or baked into the image.
+  by the supported workflows: direct install spawns the server from source
+  (`bun apps/server/src/index.ts`), dev runs `bun run dev` (`bun --hot` +
+  Vite HMR), optional prod containers run `bun run serve`. No dist is built
+  or baked into the image.
 
 ## Where omp lives
 
@@ -162,10 +176,9 @@ The SDK package is `@oh-my-pi/pi-coding-agent`, pinned in
 `apps/server/package.json`. The deck reads from:
 
 - `~/.omp/agent/` (or `PI_CODING_AGENT_DIR`) — sessions JSONL, auth.db,
-  marketplaces.json, installed_plugins.json. **Persistent via the whole-home
-  read-write bind-mount** (the `$HOME` at the same path — sessions, blobs,
-  agent.db, WAL/shm, skills, plugins — all live). The SDK resolves its own dir;
-  the deck reads those mounts live.
+  marketplaces.json, installed_plugins.json. The deck shares this dir live with
+  the CLI: both read and write the same files, no mount involved (the optional
+  container path keeps the same dir via a whole-home read-write bind-mount). The SDK resolves its own dir; the deck reads it directly.
 - The SDK's in-process `ModelRegistry`, `SessionManager`, `Settings`,
   `MarketplaceManager`, `BUILTIN_SLASH_COMMANDS_INTERNAL`,
   `ACP_BUILTIN_SLASH_COMMANDS`, and friends.

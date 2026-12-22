@@ -44,7 +44,7 @@ omp-deck is the cockpit that holds all of that. The chat surface stays at parity
 
 **An inbox you can dump into.** Scratch ideas, bug reports, decisions to revisit. One-click promote to task when the dust settles. No mental context-switch from current work.
 
-**A knowledge base over your own markdown.** Point `/kb` at the markdown wiki you already keep — in prod the KB lives at `$HOME/kb` (a directory under the owner's home, inside the home mount — the same tree the CLI reads); the dev stack mounts the same real `./kb` READ-ONLY (set the dev-side mount to override). The deck and the agent read/write the same markdown. Tree, viewer, editor, Obsidian-style force-directed graph, full-text search, `[[wikilink]]` resolution + create-on-click. Long-term memory that's plaintext-portable and outlives any agent session.
+**A knowledge base over your own markdown.** Point `/kb` at the markdown wiki you already keep — the KB lives at `~/kb`, the same path the CLI reads and writes. The deck and the agent read/write the same markdown. Tree, viewer, editor, Obsidian-style force-directed graph, full-text search, `[[wikilink]]` resolution + create-on-click. Long-term memory that's plaintext-portable and outlives any agent session.
 
 **Routines.** Multi-step pipelines on a cron, webhook, manual, or event trigger — author them visually on a node canvas, or in YAML if you're that kind of person. Ships with a `daily-briefing` template that wakes up, reads your kanban + inbox, and writes you a one-card morning summary back to the inbox. Build your own from there.
 
@@ -60,18 +60,26 @@ omp-deck is the cockpit that holds all of that. The chat surface stays at parity
 
 ## Quickstart
 
-### Global install (recommended)
+### From source (recommended)
 
 You don't need the `omp` CLI installed separately — the deck bundles the agent SDK in-process.
 
-**Prerequisites:** [Bun](https://bun.sh) ≥ 1.3.14 on your `PATH`, plus Node ≥ 18 (for `npm install` itself).
+**Prerequisites:** [Bun](https://bun.sh) ≥ 1.3.14 on your `PATH` (host-side).
+
+**Production — the direct install, one command (recommended):**
 
 ```sh
-npm install -g omp-deck
-omp-deck
+git clone https://github.com/growlf/omp-deck.git
+cd omp-deck
+bun install
+bash Start-OMP-Deck.sh          # start — detached (log + pidfile in the data dir)
 ```
 
-Boots on <http://127.0.0.1:8788> — open it in your browser. On first run, the deck creates `~/.omp/agent/` from scratch and installs starter skills + extensions; its own state lives in `~/.config/omp-deck/` (override with `OMP_DECK_DATA_DIR`). If you already use `omp` in a terminal on this machine, your existing `~/.omp/agent` is picked up automatically — no re-auth.
+Open <http://127.0.0.1:8788> — the deck serves the web UI and the API on port `8788` (default; `OMP_DECK_PORT` overrides). Default host binding is loopback (`127.0.0.1`; override `OMP_DECK_HOST`) — keep the default for single-user machines; anything beyond loopback needs `OMP_DECK_AUTH_PASSWORD` at the same time (or front it with a proxy / SSH tunnel that enforces auth). State lives in `~/.omp-deck/` (override `OMP_DECK_DATA_DIR`): `deck.db`, `uploads/`, the managed `.env`, the server log and pidfile. The deck reads/writes the same agent data as the CLI — `~/.omp/agent` (hooks, extensions, `AGENTS.md`, `models.yml`, `config.yml`, `omp-web/`, sessions, skills, plugins, marketplaces) and `~/kb` — the deck is a web-reflection of the CLI, one process tree.
+
+**Foreground** (run in the terminal, Ctrl+C to stop): `bash Start-OMP-Deck.sh foreground` — or `node bin/omp-deck.mjs` directly.
+
+**Stop / status / logs:** `bash Start-OMP-Deck.sh stop` · `... status` · `... logs`.
 
 **Authenticate (one-time, in the deck UI):**
 
@@ -80,60 +88,40 @@ Boots on <http://127.0.0.1:8788> — open it in your browser. On first run, the 
 
 That's it — pick a model in the chat surface and send a prompt.
 
-Other env knobs: `OMP_DECK_PORT`, `OMP_DECK_HOST`, `OMP_DECK_DB_PATH`, `OMP_DECK_UPLOADS_ROOT` — see [docs/configuration.md](./docs/configuration.md). Prefer to skip the global install? `bunx omp-deck` works too (same package, no PATH pollution).
+Other configuration: plain environment variables — host, port, data dir, KB root, workspaces, log level. The managed `.env` is created on first boot inside the data dir; everything is also settable from the UI (Settings → Env). See [docs/configuration.md](./docs/configuration.md).
+
+> **npm install** — the `omp-deck` package is **not published yet** (`npm view omp-deck` 404s). `bin/omp-deck.mjs` in the clone is the same shim — `node bin/omp-deck.mjs` runs the identical runtime. Once it is published, `npm install -g omp-deck && omp-deck` is the same path with no container: state in `~/.omp-deck/` (override `OMP_DECK_DATA_DIR`), agent data in `~/.omp/agent/`.
 
 ### From source
 
-**Production** — one command (binds the host network directly; **no `ports:` publishing** — see below):
+**Production** — the direct install, same as the quickstart above. Prod config is never auto-created: the agent dir must exist or the launcher fails loudly; only managed state (the data dir) is auto-created at start.
+
+**Development** — direct, on the host. All development happens in a git worktree, never the primary checkout (see [CONTRIBUTING.md → Worktree-first development](./CONTRIBUTING.md#worktree-first-development)):
 
 ```sh
-git clone https://github.com/bjb2/omp-deck.git
-cd omp-deck
-docker compose up -d --build
-```
-
-Open <http://127.0.0.1:5173> — web (Vite) on `5173`, API server on `8788` (both served on the host via host networking — **no ports published**). Prod binds `127.0.0.1` by default — set `OMP_DECK_HOST=0.0.0.0` to expose it beyond loopback, and set `OMP_DECK_AUTH_PASSWORD` at the same time (or front it with a proxy/SSH tunnel that enforces auth). The optional gate serves a sign-in page at `/login` and rate-limits failed logins; the server logs a loud warning when it is unprotected. Defaults: the owner's `$HOME` is mounted **read-write at the same path**
-inside the container — the deck is a web-reflection of the CLI: it can read
-and edit everything the CLI can see (the whole `./agent` home under
-`~/.omp/agent` — hooks, extensions, `AGENTS.md`, `models.yml`, `config.yml`,
-`omp-web/`, sessions, blobs, skills, plugins, marketplaces, the kb, your
-projects, documents, downloads, pictures). The container runs as uid:gid
-1000 — the owner's own identity — no supplemental users, no sudo. The
-deck's managed state (`./data`, SQLite `deck.db` + the managed `.env` with the
-auth password and provider keys) stays OUT of the home — it bind-mounts at
-`/data/omp-deck`. `./apps/web/ssl` is mounted read-only (TLS certs). Copy
-`.env.example` to `.env` (gitignored; `.env.example` is committed) to set
-the host-level mounts (`OMP_DECK_HOST_HOME`, `OMP_DECK_SSL_DIR_HOST`,
-`OMP_DECK_DATA`) and the provider keys.
-Ports and log level are hardcoded in `docker-compose.yml` (`8788`/`5173`, `info`). The host binding is env-configurable via `OMP_DECK_HOST` (default `127.0.0.1` — loopback only) and is not published — host networking means the server binds directly to host interfaces.
-Prod config is never auto-created — the home and the agent dir must exist
-or the launcher fails loudly; only managed state (`./data`,
-`./.deck-dev/`) is auto-created at start.
-
-**Development** — the dev service runs **only in a docker stack**, never on
-the host bare. All development happens in a git worktree, never the primary
-checkout (see [CONTRIBUTING.md → Worktree-first development](./CONTRIBUTING.md#worktree-first-development)). Surgical source mounts (`apps/`, `packages/`, root manifests, host-installed `node_modules/` — no repo root, no `.git`, no root `.env`) land the host tree, so host edits land live with bun --hot + Vite HMR while the environment stays exactly what production runs:
-
-```sh
-bash Start-OMP-Deck.sh    # Windows: double-click Start-OMP-Deck.cmd
-```
-
-Open <http://127.0.0.1:5174> — web (Vite) on `5174`, API server on `8789` (both on the host loopback — `OMP_DECK_HOST=127.0.0.1`; still host networking, **no ports published**). Dev is fully isolated from production: own image (`omp-deck-dev`), own project (`omp-deck-dev`), and `data`/`agent`/`workspace` live under `./.deck-dev/` (configurable via `OMP_DECK_DEV_DATA_DIR`/`OMP_DECK_DEV_AGENT_DIR`/`OMP_DECK_DEV_WORKSPACE`) (dev-owned — **never prod's live data**, and never the prod `.env` — provider/telegram keys come from compose scrubs, never from prod). The real `./kb`, `./skills`, `./agent/{agents,commands,models.yml,config.yml}` are bind-mounted **read-only** (the deck can't write into them); the real agent stores are (`agent.db` + WAL etc.) are dev-owned copies under `./.deck-dev/agent/` (`agent.db` seeded once by the launcher from the prod store the first time the dev stack boots — never re-seeded). The dev stack mounts the manifests + host-installed node_modules + source trees only — `package.json`, `bun.lock`, `tsconfig.base.json`, `node_modules/`, `packages/`, `apps/` (no repo root, no `.git`, no root `.env`) — plus dev-owned `./.deck-dev/{data,workspace}` and the seeded-once `agent.db`; dev workspace is isolated (`./.deck-dev/workspace`, not prod's `./workspace`). Prod's `./kb`, `./data`, `./agent`, and the prod `.env` never reach the container. No HTTPS by default (unless dev certs exist under `apps/web/ssl/`, in which case Vite serves HTTPS), no ports published (host networking), no named shadow volumes.
-Stop with `bash Start-OMP-Deck.sh stop`
-(`stop` / `status` / `logs` subcommands too; Windows: `Start-OMP-Deck.cmd`).
-
-Updates run **host-side** — the sources are mounted, so install and add
-there. The dev service picks changes up live:
-
-```sh
+git worktree add .wt/<branch> <branch>
+cd .wt/<branch>
 bun install
-bun add <pkg>
+bun run dev          # server (bun --hot) + web (Vite), host-side
 ```
 
-For container-based deployment, the repo ships a `Dockerfile` (oven/bun base,
-glibc-compatible); see [docs/deployment.md](./docs/deployment.md). For the
-full step-by-step (Bun install, optional `omp` CLI, auth alternatives), see
-[docs/install.md](./docs/install.md).
+Open <http://127.0.0.1:5173> — web (Vite) on `5173`, API server on `8788` (host loopback). Development runs against the same `~/.omp` agent store and `~/kb` you actually use — this is the same tree the production deck reads; nothing is isolated from prod. Use the launcher (`bash Start-OMP-Deck.sh foreground`) for a quick host run, or `bun run dev` for live-reload development.
+Stop with `Ctrl+C` (foreground `bun run dev`), or stop the launcher-run server with `bash Start-OMP-Deck.sh stop`.
+
+**Docker (optional)** — the container path is kept as an explicit alternative, not the default. `bash Start-OMP-Deck.sh start dev` (dev stack: read-only prod-store mirrors + `./.deck-dev/...` workspace) and `bash Start-OMP-Deck.sh start prod` (the owner's `$HOME` mounted RW + SSL + managed state) bring those stacks up. It is not the recommended path — the direct install is the one that keeps the deck and the CLI on the same home.
+
+Updates run **host-side** — the launcher is a shell script and a Node shim, nothing to rebuild; the server reads the environment fresh per boot. Re-`bun install` after a `git pull` (or `bun add <pkg>`):
+
+```sh
+git pull
+bun install
+```
+
+The production Dockerfile (oven/bun base, glibc-compatible) and container
+deployment patterns are documented in [docs/deployment.md](./docs/deployment.md)
+(optional — the direct install is the recommended path).
+For the full step-by-step (Bun install, optional `omp` CLI, auth alternatives),
+see [docs/install.md](./docs/install.md).
 
 ## How it compares
 
@@ -143,7 +131,7 @@ omp + omp-deck is one slice of a busy space. The neighbors:
 |--------------------------------|-----------------------------------------------------------------------------------|--------------------------------------------------------------|------------------------------------------------------------------|----------------------------------------------------------------------------|
 | Form factor                    | Terminal TUI (omp) + web cockpit (omp-deck)                                       | Terminal CLI / IDE plugin                                    | Terminal TUI + multi-channel gateway                             | Daemon + multi-channel gateway                                             |
 | Model support                  | Anthropic, OpenAI, Google AI / Vertex, OpenRouter, Ollama, llama.cpp, LM Studio, any OpenAI-compatible | Anthropic Claude only                                        | Model-agnostic (Nous Portal, OpenRouter, NIM, …)                 | Model-agnostic (profiles in `openclaw.json`, w/ fallback chain)            |
-| Hosting                        | Self-hosted Bun process (host networking; default host binding is `127.0.0.1` loopback-only — set `OMP_DECK_HOST=0.0.0.0` to expose it) | Anthropic-hosted CLI                                         | Local / Docker / SSH / Modal / Daytona / Vercel Sandbox          | Self-hosted on owned host (Mac mini, VPS)                                  |
+| Hosting                        | Self-hosted Bun process — direct install (host binding `127.0.0.1` loopback-only by default; `OMP_DECK_HOST=0.0.0.0` to expose it; Docker kept as an optional alternative) | Anthropic-hosted CLI                                         | Local / Docker / SSH / Modal / Daytona / Vercel Sandbox          | Self-hosted on owned host (Mac mini, VPS)                                  |
 | Kanban / task board            | Built-in, WS-synced, `T-N` display IDs                                            | —                                                            | —                                                                | —                                                                          |
 | Plan mode                      | Shift+Tab / `/plan` → propose → approve/edit/reject before execution              | TUI plan-mode equivalent                                     | —                                                                | —                                                                          |
 | Routines / scheduled work      | Multi-step pipelines + visual canvas + per-step observability                     | —                                                            | —                                                                | Heartbeat scheduler (~30 min)                                              |
@@ -156,7 +144,7 @@ The short version: **Claude Code** is the polished vendor experience for Claude.
 
 ## A few notes on running it
 
-**It's not a hosted product.** You run it yourself, on your machine or in a VM you own. Prod binds `127.0.0.1` by default (host networking — no ports published) — set `OMP_DECK_HOST=0.0.0.0` to expose it, and set `OMP_DECK_AUTH_PASSWORD` at the same time (or front it with Tailscale Serve, an SSH tunnel, or a reverse proxy with its own auth). See [docs/deployment.md](./docs/deployment.md) for the hardening checklist.
+**It's not a hosted product.** You run it yourself, on your machine (or a VM you own). The direct install binds `127.0.0.1` by default — set `OMP_DECK_HOST=0.0.0.0` to expose it, and set `OMP_DECK_AUTH_PASSWORD` at the same time (or front it with Tailscale Serve, an SSH tunnel, or a reverse proxy with its own auth). See [docs/deployment.md](./docs/deployment.md) for the hardening checklist.
 
 **It's not a replacement for `omp`.** It embeds the same SDK in-process and shares the same `~/.omp/agent` session + auth store. Run both — they coexist. The terminal is still where you'll do quick one-shots; the deck is where work sticks around.
 
@@ -166,7 +154,7 @@ The short version: **Claude Code** is the polished vendor experience for Claude.
 
 - [Install](./docs/install.md) — fresh vs existing-omp install paths.
 - [Configuration](./docs/configuration.md) — full env reference + restart semantics.
-- [Deployment](./docs/deployment.md) — Tailscale, Docker, SSH-tunnel, hardening checklist.
+- [Deployment](./docs/deployment.md) — Tailscale, SSH-tunnel, hardening checklist.
 - [Slash commands](./docs/slash-commands.md) — deck `/task` + `/plan`, SDK builtins, user/project markdown commands.
 - [Marketplaces](./docs/marketplaces.md) — catalog seeding, install semantics, capability badges.
 - [Skills](./docs/skills.md) — `/skills` view, plugin → skill hierarchy, scope semantics, REST surface.
@@ -175,6 +163,7 @@ The short version: **Claude Code** is the polished vendor experience for Claude.
 - [Start command template](./docs/start-command-template.md) — define `/start` for auto-orientation.
 - [Architecture](./docs/architecture.md) — workspace layout, frame model, synthetic events, theming.
 - [TUI parity](./docs/tui-parity.md) — feature matrix vs the omp TUI.
+- [Two-way TUI ↔ GUI bridge](./docs/plans/two-way-tui-gui-bridge.md) — design accepted 2026-12-19; not yet shipped.
 - [Contributing](./CONTRIBUTING.md) — dev loop, code quality, style.
 
 ## License

@@ -34,6 +34,7 @@ import {
 import type { RoutinesRunner } from "./routines-runner.ts";
 import { hashSecretForStorage } from "./routes-hooks.ts";
 import { listTemplates, loadTemplate } from "./routines/templates.ts";
+import { findCycleFor } from "./routines/cycle-detection.ts";
 
 const log = logger("routes:routines");
 
@@ -61,6 +62,14 @@ export function buildRoutinesRouter(runner: RoutinesRunner): Hono {
 					return c.json({ error: "invalid spec", details: result.errors }, 400);
 				}
 				const typed = spec as RoutineSpec;
+				const cycle = findCycleFor({
+					id: "<pending>",
+					name: body.name || typed.name,
+					specYaml: body.specYaml,
+				});
+				if (cycle) {
+					return c.json({ error: "event-trigger cycle", cycle: cycle.join(" → ") }, 400);
+				}
 				const routine = createV1Routine({
 					name: body.name || typed.name,
 					description: body.description ?? typed.description ?? "",
@@ -116,6 +125,14 @@ export function buildRoutinesRouter(runner: RoutinesRunner): Hono {
 						return c.json({ error: "invalid spec", details: result.errors }, 400);
 					}
 					const typed = spec as RoutineSpec;
+					const cycle = findCycleFor({
+						id,
+						name: body.name || typed.name,
+						specYaml: body.specYaml,
+					});
+					if (cycle) {
+						return c.json({ error: "event-trigger cycle", cycle: cycle.join(" → ") }, 400);
+					}
 					const updated = updateV1Routine(id, {
 						name: body.name,
 						description: body.description,

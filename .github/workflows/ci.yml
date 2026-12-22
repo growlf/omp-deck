@@ -56,7 +56,7 @@ jobs:
         run: |
           if [ "${{ matrix.os }}" = "macos-latest" ]; then
             attempt=1
-            until bun test; do
+            until bun test --isolate; do
               attempt=$((attempt+1))
               if [ "$attempt" -gt 2 ]; then
                 echo "bun test failed after $((attempt-1)) attempts — failing the job"
@@ -66,22 +66,27 @@ jobs:
               sleep 20
             done
           else
-            bun test
+            bun test --isolate
           fi
 
       - name: web build
-        run: bun --cwd apps/web run build
+        run: bun run build
 
   # ─── Linux container build + smoke test ───────────────────────────────────
   #
-  # Verifies the Dockerfile builds end-to-end and the runtime starts. Two
-  # real bugs were caught during local testing: workspace manifest list
+  # Verifies the Dockerfile builds end-to-end and the runtime starts. The
+  # direct install (bun + Start-OMP-Deck.sh) is the default path; this job
+  # is kept but NON-BLOCKING (continue-on-error) — the direct-install matrix
+  # is what gates merges.
+  #
+  # Two real bugs were caught during local testing: workspace manifest list
   # mismatch (missing telegram bridge) and Alpine/musl incompatibility with
   # `@oh-my-pi/pi-natives` glibc-only prebuilt `.node` binaries. This job
   # makes sure neither regresses silently.
   docker:
-    name: docker build + boot smoke
+    name: docker build + boot smoke (non-blocking)
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -129,10 +134,11 @@ jobs:
   # Validates the dev overlay: the merged docker-compose.dev.yml renders and
   # the dev image builds. Cheap and deterministic — the live dev loop itself
   # (bind mounts, host node_modules, ports 8789/5174) is runtime-only and
-  # stays out of CI.
+  # stays out of CI. Kept but NON-BLOCKING — the direct install is the default.
   dev-compose:
-    name: dev compose config + image build
+    name: dev compose config + image build (non-blocking)
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -141,3 +147,39 @@ jobs:
 
       - name: docker build (dev image)
         run: docker build -f Dockerfile.dev -t omp-deck-dev:ci .
+
+  # ─── Paired-test E2E suite (Playwright) ──────────────────────────────────
+  #
+  # Browser-level paired tests for the web UI: login, gated API, /tasks and
+  # /inbox creation flows (see docs/plans/2026-12-20-paired-test-rollout.md).
+  #
+  # NON-BLOCKING, like the docker/dev-compose jobs: it exercises the real
+  # server + built web dist and is a new job — the matrix gates above stay
+  # the merge gates. Browser (headless chromium) is downloaded on demand.
+  e2e:
+    name: Playwright E2E (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: bun install (frozen)
+        run: bun install --frozen-lockfile
+
+      - name: web build (dist served by the E2E server)
+        run: bun run build
+
+      - name: playwright chromium
+        run: npx playwright install --only-shell chromium
+
+      - name: E2E suite
+        run: bun run test:e2e
