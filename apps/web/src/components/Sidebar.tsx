@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Archive, Plus, RefreshCw } from "lucide-react";
+import { Archive, Eye, LogIn, Plus, RefreshCw } from "lucide-react";
+import type { SessionSummary } from "@omp-deck/protocol";
 import { useStore } from "@/lib/store";
 import { cn, shortPath } from "@/lib/utils";
 
@@ -19,6 +20,7 @@ export function Sidebar() {
 	const createSession = useStore((s) => s.createSession);
 	const archiveSession = useStore((s) => s.archiveSession);
 	const selectSession = useStore((s) => s.selectSession);
+	const takeOverSession = useStore((s) => s.takeOverSession);
 	const worktrees = useStore((s) => s.worktrees);
 	const worktreeRoot = useStore((s) => s.worktreeRoot);
 	const refreshWorktrees = useStore((s) => s.refreshWorktrees);
@@ -55,13 +57,25 @@ export function Sidebar() {
 		}
 	}
 
-	async function handleResume(p: string, external?: boolean): Promise<void> {
+	async function handleTakeOver(row: SessionSummary): Promise<void> {
 		setCreating(true);
 		try {
-			await createSession({ cwd: cwdInUse, resumeFromPath: p, ...(external ? { external: true } : {}) });
+			await takeOverSession({ cwd: cwdInUse, resumeFromPath: row.path });
 		} catch (err) {
 			console.error(err);
-			alert(`Failed to resume: ${String(err)}`);
+			alert(`Failed to take over session: ${String(err)}`);
+		} finally {
+			setCreating(false);
+		}
+	}
+
+	async function handleWatch(row: SessionSummary): Promise<void> {
+		setCreating(true);
+		try {
+			await createSession({ cwd: cwdInUse, resumeFromPath: row.path, external: true });
+		} catch (err) {
+			console.error(err);
+			alert(`Failed to watch session: ${String(err)}`);
 		} finally {
 			setCreating(false);
 		}
@@ -199,7 +213,27 @@ export function Sidebar() {
 					ext={row.external === true}
 					onArchive={() => void handleArchive(row.id)}
 					active={row.id === activeId}
-					onClick={() => void handleResume(row.path, row.external === true)}
+					onClick={() => {
+						if (creating) return;
+						void (row.external === true ? handleWatch(row) : handleTakeOver(row));
+					}}
+					onWatch={
+						row.external === true
+							? () => {
+									if (creating) return;
+									void handleWatch(row);
+								}
+							: undefined
+					}
+					onTakeOver={
+						row.external !== true
+							? () => {
+									if (creating) return;
+									void handleTakeOver(row);
+								}
+							: undefined
+					}
+					takeOverDisabled={creating}
 				/>
 			))}
 
@@ -223,6 +257,9 @@ export function SessionRow({
 	ext,
 	onArchive,
 	onClick,
+	onWatch,
+	onTakeOver,
+	takeOverDisabled,
 }: {
 	title: string;
 	subtitle?: string;
@@ -233,6 +270,9 @@ export function SessionRow({
 	ext?: boolean;
 	onArchive?: () => void;
 	onClick: () => void;
+	onWatch?: () => void;
+	onTakeOver?: () => void;
+	takeOverDisabled?: boolean;
 }) {
 	return (
 		<button
@@ -272,9 +312,56 @@ export function SessionRow({
 					{subtitle}
 				</div>
 			) : null}
-			{meta || (!ext && onArchive) ? (
+			{(meta || onWatch || onTakeOver || (!ext && onArchive)) ? (
 				<div className="flex items-center gap-2 pl-3 font-mono text-2xs text-ink-4">
 					<span className="truncate">{meta}</span>
+					{onWatch ? (
+						<span
+							role="button"
+							tabIndex={0}
+							aria-label="Watch session"
+							title="Watch session — read-only"
+							onClick={(e) => {
+								e.stopPropagation();
+								onWatch();
+							}}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" || e.key === " ") {
+									e.preventDefault();
+									e.stopPropagation();
+									onWatch();
+								}
+							}}
+							className="ml-auto shrink-0 text-ink-3 transition-colors hover:text-ink"
+						>
+							<Eye className="h-3 w-3" />
+						</span>
+					) : onTakeOver ? (
+						<span
+							role="button"
+							tabIndex={0}
+							aria-label="Take over session"
+							title="Take over — own the session deck-side"
+							aria-disabled={takeOverDisabled ? "true" : "false"}
+							onClick={(e) => {
+								e.stopPropagation();
+								onTakeOver();
+							}}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" || e.key === " ") {
+									e.preventDefault();
+									e.stopPropagation();
+									onTakeOver();
+								}
+							}}
+							className={cn(
+								"ml-auto shrink-0 text-ink-3 transition-colors",
+								takeOverDisabled ? "opacity-40 hover:text-ink-3" : "hover:text-ink",
+							)}
+						>
+							<LogIn className="h-3 w-3" />
+						</span>
+					) : null}
 					{!ext && onArchive ? (
 						<span
 							role="button"
@@ -292,7 +379,7 @@ export function SessionRow({
 									onArchive();
 								}
 							}}
-							className="ml-auto shrink-0 text-ink-3 transition-colors hover:text-ink"
+							className="shrink-0 text-ink-3 transition-colors hover:text-ink"
 						>
 							<Archive size={12} />
 						</span>
