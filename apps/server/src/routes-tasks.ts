@@ -121,9 +121,25 @@ export function buildTasksRouter(runner: RoutinesRunner): Hono {
 			return c.json({ error: "stateId and numeric index required" }, 400);
 		}
 		try {
+			const prior = getTask(c.req.param("id"));
 			const moved = moveTask(c.req.param("id"), body.stateId, body.index);
 			if (!moved) return c.json({ error: "task not found" }, 404);
 			notifyTasksChanged();
+			// One `moved` event per cross-column move — same-column reorders stay a
+			// pure broadcast (no event, no state change to announce).
+			if (prior && prior.stateId !== moved.stateId) {
+				void dispatchEvent(
+					{
+						source: "deck_task",
+						type: "moved",
+						task_id: moved.id,
+						from_state_id: prior.stateId,
+						to_state_id: moved.stateId,
+						title: moved.title,
+					},
+					runner,
+				).catch((err: unknown) => log.warn(`deck_task dispatch failed: ${String(err)}`));
+			}
 			return c.json(moved);
 		} catch (err) {
 			log.error(`moveTask failed`, err);

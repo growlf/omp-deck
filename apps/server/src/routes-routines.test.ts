@@ -196,6 +196,24 @@ describe("POST /routines", () => {
 		const res = await post(buildApp(runner), "/routines", "not-json");
 		expect(res.status).toBe(400);
 	});
+
+	test("V1 self-matching event trigger → 400 event-trigger cycle", async () => {
+		const { runner } = makeRunnerSpy();
+		const app = buildApp(runner);
+		const res = await post(app, "/routines", {
+			specYaml: `name: loop-a
+trigger:
+  - event:
+      source: routine_finished
+steps:
+  - { type: wait, id: w, duration_secs: 1 }
+`,
+		});
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error: string; cycle?: string };
+		expect(body.error).toBe("event-trigger cycle");
+		expect(body.cycle).toContain("loop-a");
+	});
 });
 
 describe("GET /routines/:id", () => {
@@ -295,6 +313,26 @@ describe("PATCH /routines/:id", () => {
 		expect(res.status).toBe(400);
 		const body = (await res.json()) as { error: string };
 		expect(body.error).toBe("invalid spec");
+	});
+
+	test("V1 update with self-matching event trigger → 400 event-trigger cycle", async () => {
+		const { runner } = makeRunnerSpy();
+		const app = buildApp(runner);
+		const created = (await (await post(app, "/routines", { specYaml: EVENT_YAML })).json()) as Routine;
+
+		const res = await patch(app, `/routines/${created.id}`, {
+			specYaml: `name: ${created.name}
+trigger:
+  - event:
+      source: routine_finished
+steps:
+  - { type: wait, id: w, duration_secs: 1 }
+`,
+		});
+		expect(res.status).toBe(400);
+		const body = (await res.json()) as { error: string; cycle?: string };
+		expect(body.error).toBe("event-trigger cycle");
+		expect(body.cycle).toContain(created.name);
 	});
 });
 

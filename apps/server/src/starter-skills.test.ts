@@ -16,10 +16,10 @@ function frontmatter(skillPath: string): { name?: string; description?: string }
 	const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
 	if (!match) return {};
 	const fm: { name?: string; description?: string } = {};
-	const name = match[1].match(/^name:\s*(.+)$/m);
-	const desc = match[1].match(/^description:\s*(.+)$/m);
-	if (name) fm.name = name[1].trim().replace(/^["']|["']$/g, "");
-	if (desc) fm.description = desc[1].trim().replace(/^["']|["']$/g, "");
+	const name = match[1]!.match(/^name:\s*(.+)$/m);
+	const desc = match[1]!.match(/^description:\s*(.+)$/m);
+	if (name) fm.name = name[1]!.trim().replace(/^["']|["']$/g, "");
+	if (desc) fm.description = desc[1]!.trim().replace(/^["']|["']$/g, "");
 	return fm;
 }
 
