@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import { STORAGE_STATE } from "./config.mjs";
 
 /**
  * F4: /inbox create — authed, sidebar create → set title → click Capture →
@@ -11,8 +8,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * Uses the app's own UI path (not the API) so the storageState-authenticated
  * browser exercises the same create flow a user would.
  */
-
-const STORAGE_STATE = path.resolve(__dirname, ".tmp/storageState.json");
 
 test.describe("F4", () => {
   test.use({ storageState: STORAGE_STATE });

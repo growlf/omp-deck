@@ -1,16 +1,13 @@
 import { expect, test } from "@playwright/test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const TMP_DIR = path.resolve(__dirname, ".tmp");
-const STORAGE_STATE = path.join(TMP_DIR, "storageState.json");
-// The deck's sessions root is the hermetic ${TMP_DIR}/sessions (see
-// playwright.config.ts). The SDK scans per-bucket subdirectories — a flat
-// file at the root is invisible to the unscoped list path the browser's
-// bootstrap uses, so the fixture lives under a bucket subdirectory.
-const SESSIONS_DIR = path.join(TMP_DIR, "sessions");
+import { AUTH_PASSWORD, SESSIONS_DIR, STORAGE_STATE, TMP_DIR } from "./config.mjs";
+
+// The deck's sessions root is the hermetic SESSIONS_DIR (see config.mjs).
+// The SDK scans per-bucket subdirectories — a flat file at the root is
+// invisible to the unscoped list path the browser's bootstrap uses, so the
+// fixture lives under a bucket subdirectory.
 const FILE = path.join(SESSIONS_DIR, "e2e-watch-1", "e2e-watch-session.jsonl");
 
 /**
@@ -38,11 +35,13 @@ test.describe("F5", () => {
     );
 
     const login = await request.post("/login", {
-      form: { password: "e2e-test-password" },
+      form: { password: AUTH_PASSWORD },
       maxRedirects: 0,
     });
     expect(login.status()).toBe(303);
-    const cookie = login.headers()["set-cookie"]!.split(";")[0];
+    const setCookie = login.headers()["set-cookie"];
+    expect(setCookie).toBeTruthy();
+    const cookie = setCookie!.split(";")[0];
 
     const created = await request.post("/api/sessions", {
       headers: { cookie },
@@ -54,11 +53,10 @@ test.describe("F5", () => {
     // Select the external session from the sidebar.
     await page.getByText("e2e watch session").first().click();
     // The WatchBanner renders for the external session.
-    await expect(page.getByText(/Watching live session — read-only/)).toBeVisible({
-      timeout: 15_000,
-    });
-    // The take-over button is present but must not render as an enabled
-    // deck-owned affordance; the banner shows a disabled/dynamic state.
-    await expect(page.locator("button[title]").first()).toBeVisible();
+    const banner = page.locator('[role="status"]').filter({ hasText: "Watching live session" });
+    await expect(banner).toBeVisible({ timeout: 15_000 });
+    // Fixture holds no live external process → lease unknown → the Take over
+    // button stays ENABLED (the banner only disables it when live or busy).
+    await expect(banner.getByRole("button", { name: "Take over" })).toBeEnabled();
   });
 });

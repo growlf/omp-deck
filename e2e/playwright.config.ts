@@ -1,8 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import { AUTH_PASSWORD, DIST, E2E_DIR, HOST, PORT, TMP_DIR } from "./config.mjs";
 
 /**
  * Layer B — browser-level E2E.
@@ -16,17 +15,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * exercising the auth gate end-to-end.
  */
 
-const PORT = 18788;
-const HOST = "127.0.0.1";
-const E2E_DIR = __dirname;
-const TMP_DIR = path.join(E2E_DIR, ".tmp");
 // Hermetic build — `bun run build:e2e` (apps/web build:e2e) builds into
 // this dir with its own baked WS port + outDir, so the shared prod dist
 // and the dev checkout's dist are never touched.
-const DIST = path.join(TMP_DIR, "dist");
 
 export default defineConfig({
-  testDir: __dirname,
+  testDir: E2E_DIR,
   testMatch: "**/*.e2e.ts",
   timeout: 30_000,
   fullyParallel: false,
@@ -62,7 +56,7 @@ export default defineConfig({
       OMP_DECK_DATA_DIR: TMP_DIR,
       OMP_DECK_SESSIONS_DIR: path.join(TMP_DIR, "sessions"),
       OMP_DECK_DEFAULT_CWD: TMP_DIR,
-      OMP_DECK_AUTH_PASSWORD: "e2e-test-password",
+      OMP_DECK_AUTH_PASSWORD: AUTH_PASSWORD,
     },
   },
 });

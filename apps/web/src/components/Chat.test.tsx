@@ -1,16 +1,12 @@
 /**
  * Chat watch-banner render tests.
  *
- * Renders under bun's renderToString: effects never run, so the lease probe
- * stays in its "unknown" state (no "live" chip) and re-rendering is not
- * possible. WatchBanner is exported and takes takeOverSession as an explicit
- * prop for exactly this reason — it is the banner's logic, separable from
- * the store and render-frozen Chat-level wiring (a real zustand store renders
- * the initial snapshot under renderToString, so seeded state never reaches
- * the component). Click routing is not directly testable here: this repo's
- * bun test has no DOM (no jsdom/happy-dom) and renderToString drops onClick
- * handlers. The row-level affordances in SessionPicker/Sidebar remain the
- * primary patterns.
+ * bun's renderToString never runs effects and freezes the initial store
+ * snapshot, so the banner is tested in isolation: WatchBanner takes
+ * takeOverSession as an explicit prop (the no-store pattern — see Chat.tsx),
+ * and Chat(no session) renders the picker. The external-gating in Chat()
+ * (session.external === true → banner) is static and not seeded here.
+ * Clicks aren't testable: no DOM in bun test, renderToString drops handlers.
  */
 import { describe, expect, test } from "bun:test";
 import React from "react";
@@ -60,19 +56,9 @@ describe("Chat — watch banner", () => {
 		expect(html).not.toContain(">live<");
 	});
 
-	test("deck-owned session renders no banner at the Chat level", () => {
-		// Chat gates the banner on session.external === true. The store cannot
-		// be seeded under renderToString (getServerSnapshot returns the initial
-		// snapshot), so the Chat-level gating is asserted statically; renderToString
-		// with the default (empty) store renders the picker instead — which is
-		// what a deck-owned active session renders when the banner is gated off.
+	test("no active session renders the picker (Chat-level banner gating is static)", () => {
 		const html = renderToString(React.createElement(Chat));
 		expect(html).toContain("Start a session");
 		expect(html).not.toContain("Watching live session — read-only");
-	});
-
-	test("no active session renders the picker instead of the chat pane", () => {
-		const html = renderToString(React.createElement(Chat));
-		expect(html).toContain("Start a session");
 	});
 });

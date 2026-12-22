@@ -1,6 +1,7 @@
 import {
 	createAgentSession,
 	isSessionLeaseHeld,
+	listAllSessions,
 	ModelRegistry,
 	probeSessionLeases,
 	SessionManager,
@@ -8,9 +9,12 @@ import {
 	type AgentSession,
 } from "@oh-my-pi/pi-coding-agent";
 import { getEnvApiKey } from "@oh-my-pi/pi-ai";
-// `listAllSessions` is only exported from the subpath — the package root
-// exposes SessionManager but not the unscoped listing helper.
-import { listAllSessions } from "@oh-my-pi/pi-coding-agent/session/session-listing";
+// Not root-re-exported: bucket resolver, pinned-first helpers, and the
+// session storage class (session-listing IS root-re-exported — listAllSessions
+// comes from the root).
+import { computeDefaultSessionDir } from "@oh-my-pi/pi-coding-agent/session/session-paths";
+import { loadPinnedSessionIds, sortPinnedFirst } from "@oh-my-pi/pi-coding-agent/session/session-pins";
+import { FileSessionStorage } from "@oh-my-pi/pi-coding-agent/session/session-storage";
 import { runExtensionCompact, runExtensionSetModel } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/compact-handler";
 import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/get-commands-handler";
 // `Model` is owned by `@oh-my-pi/pi-ai`, a transitive dep we don't bring in
@@ -228,13 +232,22 @@ export class InProcessAgentBridge implements AgentBridge {
 	}
 
 	async listSessions(opts: { cwd?: string }): Promise<SessionSummary[]> {
-		// OMP_DECK_SESSIONS_DIR points the deck at a dedicated sessions root
-		// (the e2e harness isolates its fixture there). Unset: the SDK's
-		// default session dir — prod behavior is unchanged.
+		// OMP_DECK_SESSIONS_DIR isolates the harness at a dedicated sessions root; unset = SDK default.
 		const sessionsRoot = process.env.OMP_DECK_SESSIONS_DIR?.trim() || undefined;
-		const raw = opts.cwd
-			? await SessionManager.list(opts.cwd, sessionsRoot)
+		// Scoped path: the override root holds per-project buckets, so derive
+		// the bucket dir the SDK would use rather than scanning the root flat.
+		const bucketDir = opts.cwd && sessionsRoot
+			? computeDefaultSessionDir(opts.cwd, new FileSessionStorage(), sessionsRoot)
+			: undefined;
+		let raw = opts.cwd
+			? await SessionManager.list(opts.cwd, bucketDir)
 			: await listAllSessions(undefined, sessionsRoot);
+		// Unscoped path: the SDK returns newest-mtime order only — apply
+		// pinned-first here (the old SessionManager.listAll applied it).
+		if (!opts.cwd) {
+			const pinned = await loadPinnedSessionIds();
+			raw = sortPinnedFirst(raw, pinned);
+		}
 		const summaries = raw.map((r) => summarize(r));
 		// P1 — refine ownership. Deck-live rows are authoritative from the
 		// active map (a live TailerSessionHandle owns the tail; a managed

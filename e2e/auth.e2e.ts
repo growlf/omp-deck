@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import { AUTH_PASSWORD, STORAGE_STATE } from "./config.mjs";
 
 /**
  * F1: Unauth `/` → 303 → `/login` → form submit → 303 → `/` renders; wrong
@@ -13,7 +10,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * browser involved.
  */
 
-const STORAGE_STATE = path.resolve(__dirname, ".tmp/storageState.json");
 
 test("F1: unauthenticated / → login → submit → / renders", async ({ page }) => {
   // Unauthenticated visit to `/` — the server gate 303s to /login.
@@ -26,7 +22,7 @@ test("F1: unauthenticated / → login → submit → / renders", async ({ page }
   await expect(page.locator('button[type="submit"]')).toBeVisible();
 
   // Submit the correct password — the server 303s to `/`.
-  await page.fill("input#password", "e2e-test-password");
+  await page.fill("input#password", AUTH_PASSWORD);
   await page.click('button[type="submit"]');
   await page.waitForURL(/\/$/, { timeout: 15_000 });
   await expect(page).toHaveURL(/\/$/);
@@ -50,7 +46,7 @@ test("F2: gated API — no cookie → 401 JSON; with cookie → 200", async ({ r
 
   // Authenticated: submit the real form, read the session cookie off the 303.
   const login = await request.post("/login", {
-    form: { password: "e2e-test-password" },
+    form: { password: AUTH_PASSWORD },
     maxRedirects: 0,
   });
   expect(login.status()).toBe(303);
