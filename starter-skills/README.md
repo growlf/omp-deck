@@ -7,6 +7,7 @@ omp-native skills bundled with omp-deck. On server boot, `apps/server/src/starte
 ### omp-deck native
 
 - **create-skill** — Author a new omp-native skill. The full author loop using only `omp`'s standard tools (`read`, `write`, `edit`, `bash`). Triggers when the user wants to capture a recurring workflow or formalize a procedure into a `SKILL.md`.
+- **omp-deck-inbox** — Record an idea, note, or capture in the prod omp-deck inbox via HTTP (no CLI/MCP inbox tool exists). Ships `SKILL.md` + `scripts/add-item.sh` (login → POST → print id).
 
 ### Imported from `mattpocock/skills`
 
