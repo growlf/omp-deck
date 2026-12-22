@@ -77,21 +77,9 @@ export function Sidebar() {
 		}
 	}
 
-	const liveSessions = Object.values(sessionsById).filter((s) => s.external !== true);
+	const liveSessions = Object.values(sessionsById);
 	const deckPersisted = filtered.filter((s) => !sessionsById[s.id]);
-	const externalPersisted = Object.values(sessionsById)
-		.filter((s) => s.external === true)
-		.map((s) => ({
-			id: s.sessionId,
-			path: s.sessionFile ?? "",
-			cwd: s.cwd,
-			title: s.sessionName ?? undefined,
-			createdAt: "",
-			updatedAt: "",
-			messageCount: 0,
-			external: true,
-		}));
-	const persisted = [...deckPersisted, ...externalPersisted].sort((a, b) =>
+	const persisted = [...deckPersisted].sort((a, b) =>
 		(b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""),
 	);
 
@@ -192,6 +180,7 @@ export function Sidebar() {
 						subtitle={shortPath(s.cwd, 30)}
 						active={s.sessionId === activeId}
 						live
+						ext={s.external === true}
 						planMode={s.planMode?.enabled === true}
 						onClick={() => selectSession(s.sessionId)}
 					/>
@@ -224,7 +213,7 @@ export function Sidebar() {
 	);
 }
 
-function SessionRow({
+export function SessionRow({
 	title,
 	subtitle,
 	meta,
@@ -264,9 +253,9 @@ function SessionRow({
 				{ext ? (
 					<span
 						className="shrink-0 rounded border border-line-strong px-1 py-px font-mono text-[10px] uppercase tracking-meta text-ink-3"
-						title="External session"
+						title="Owned by an external process — read-only"
 					>
-						ext
+						READ-ONLY
 					</span>
 				) : null}
 				{planMode ? (
@@ -283,10 +272,10 @@ function SessionRow({
 					{subtitle}
 				</div>
 			) : null}
-			{meta || onArchive ? (
+			{meta || (!ext && onArchive) ? (
 				<div className="flex items-center gap-2 pl-3 font-mono text-2xs text-ink-4">
 					<span className="truncate">{meta}</span>
-					{onArchive ? (
+					{!ext && onArchive ? (
 						<span
 							role="button"
 							tabIndex={0}
