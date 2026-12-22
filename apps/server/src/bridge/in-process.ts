@@ -46,6 +46,7 @@ import type {
 import path from "node:path";
 import { statSync } from "node:fs";
 import { isRecentlyModified, readJsonlEntries, readJsonlHeader, tailJsonl } from "../jsonl-tailer.ts";
+import { broadcastBus } from "../broadcast-bus.ts";
 
 import { logger } from "../log.ts";
 import { SessionLiveError } from "./types.ts";
@@ -1250,6 +1251,10 @@ export class InProcessSessionHandle implements SessionHandle {
 			log.warn(`session.dispose threw`, err);
 		}
 		this.onDisposeCallback();
+		broadcastBus.broadcast({
+			type: "session_disposed",
+			sessionId: this.sessionId,
+		});
 	}
 }
 
@@ -1320,6 +1325,7 @@ class TailerSessionHandle implements SessionHandle {
 	private startTail(): void {
 		if (this.teardownTail || this.disposed) return;
 		this.teardownTail = tailJsonl(this.sessionFile, {
+			onDeleted: () => this.onTailDeleted(),
 			onEvent: (event) => {
 				try {
 					if (this.disposed) return;
@@ -1473,6 +1479,23 @@ class TailerSessionHandle implements SessionHandle {
 			this.teardownTail = null;
 		}
 		this.onDisposeCallback();
+		broadcastBus.broadcast({
+			type: "session_disposed",
+			sessionId: this.sessionId,
+		});
+	}
+
+	/** Fired by the tail loop after the file is gone (ENOENT). Same contract as dispose(). */
+	private onTailDeleted(): void {
+		if (this.disposed) return;
+		this.disposed = true;
+		this.listeners.clear();
+		this.teardownTail = null;
+		this.onDisposeCallback();
+		broadcastBus.broadcast({
+			type: "session_disposed",
+			sessionId: this.sessionId,
+		});
 	}
 }
 

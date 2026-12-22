@@ -26,6 +26,7 @@ export type BroadcastFrame = Extract<
 	| { type: "routine_run_finished" }
 	| { type: "heartbeat" }
 	| { type: "notification" }
+	| { type: "session_disposed"; sessionId: string }
 >;
 
 type Listener = (frame: BroadcastFrame) => void;

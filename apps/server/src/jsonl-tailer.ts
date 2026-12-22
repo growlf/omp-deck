@@ -220,6 +220,8 @@ export interface TailEvent {
 export interface TailOptions {
 	onEvent: (event: TailEvent) => void;
 	onError?: (err: unknown) => void;
+	/** Fired once, after the file is gone (ENOENT) — caller should tear down and notify the outside world. */
+	onDeleted?: () => void;
 }
 
 /**
@@ -231,13 +233,13 @@ export interface TailOptions {
  * - Size decrease (in-place rewrite) → reset the offset to 0 (dedupe kept,
  *   so rewritten entries are not re-emitted).
  * - Entries are deduped by `id` across the whole tail.
- * - On ENOENT (file deleted) → emit nothing and teardown.
+ * - On ENOENT (file deleted) → emit nothing, teardown, and fire `onDeleted`.
  * - Unparseable lines are skipped; the file is kept tailing.
  *
  * Returns a teardown function. Safe to call more than once.
  */
 export function tailJsonl(filePath: string, opts: TailOptions): () => void {
-	const { onEvent, onError } = opts;
+	const { onEvent, onError, onDeleted } = opts;
 	let stopped = false;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let initialized = false;
@@ -334,8 +336,13 @@ export function tailJsonl(filePath: string, opts: TailOptions): () => void {
 			}
 		} catch (err) {
 			if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
-				// File deleted (archived/disposed). Emit nothing; teardown.
+				// File deleted (archived/disposed). Emit nothing; teardown; notify.
 				teardown();
+				try {
+					onDeleted?.();
+				} catch {
+					// ignore errors from the deleted handler
+				}
 				return;
 			}
 			try {
