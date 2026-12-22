@@ -1250,7 +1250,11 @@ export class InProcessSessionHandle implements SessionHandle {
 		} catch (err) {
 			log.warn(`session.dispose threw`, err);
 		}
-		this.onDisposeCallback();
+		try {
+			this.onDisposeCallback();
+		} catch (err) {
+			log.warn(`onDisposeCallback threw`, err);
+		}
 		broadcastBus.broadcast({
 			type: "session_disposed",
 			sessionId: this.sessionId,
@@ -1286,7 +1290,7 @@ function normalizeTailMessage(
  * throws with an "external session — read-only" error so the WS layer /
  * HTTP routes can surface a clear refusal instead of racing the file writer.
  */
-class TailerSessionHandle implements SessionHandle {
+export class TailerSessionHandle implements SessionHandle {
 	readonly sessionId: string;
 	readonly isResumed = true;
 	readonly sessionFile: string;
@@ -1478,7 +1482,11 @@ class TailerSessionHandle implements SessionHandle {
 			this.teardownTail();
 			this.teardownTail = null;
 		}
-		this.onDisposeCallback();
+		try {
+			this.onDisposeCallback();
+		} catch (err) {
+			log.warn(`onDisposeCallback threw`, err);
+		}
 		broadcastBus.broadcast({
 			type: "session_disposed",
 			sessionId: this.sessionId,
@@ -1491,7 +1499,11 @@ class TailerSessionHandle implements SessionHandle {
 		this.disposed = true;
 		this.listeners.clear();
 		this.teardownTail = null;
-		this.onDisposeCallback();
+		try {
+			this.onDisposeCallback();
+		} catch (err) {
+			log.warn(`onDisposeCallback threw`, err);
+		}
 		broadcastBus.broadcast({
 			type: "session_disposed",
 			sessionId: this.sessionId,
