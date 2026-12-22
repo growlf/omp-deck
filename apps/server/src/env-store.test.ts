@@ -45,8 +45,9 @@ describe("env-store blank-value semantics", () => {
 	});
 
 	test("explicit OMP_DECK_DATA_DIR is resolved", () => {
-		process.env.OMP_DECK_DATA_DIR = "  /tmp/my-data  ";
-		expect(getDataDir()).toBe("/tmp/my-data");
+		const override = path.join(os.tmpdir(), "my-data");
+		process.env.OMP_DECK_DATA_DIR = `  ${override}  `;
+		expect(getDataDir()).toBe(path.resolve(override));
 	});
 
 	test("load fills keys the shell left blank, marking them managed-owned", () => {

@@ -21,7 +21,8 @@ describe("resolveDataDir", () => {
 	});
 
 	test("explicit value is trimmed and resolved", () => {
-		expect(resolveDataDir({ OMP_DECK_DATA_DIR: "  /tmp/my-data  " })).toBe("/tmp/my-data");
+		const override = path.join(os.tmpdir(), "my-data");
+		expect(resolveDataDir({ OMP_DECK_DATA_DIR: `  ${override}  ` })).toBe(path.resolve(override));
 		expect(resolveDataDir({ OMP_DECK_DATA_DIR: ".rel/dir" })).toBe(path.resolve(".rel/dir"));
 	});
 });
