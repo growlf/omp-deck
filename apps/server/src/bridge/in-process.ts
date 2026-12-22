@@ -1,5 +1,6 @@
 import {
 	createAgentSession,
+	isSessionLeaseHeld,
 	ModelRegistry,
 	probeSessionLeases,
 	SessionManager,
@@ -41,6 +42,7 @@ import { statSync } from "node:fs";
 import { isRecentlyModified, readJsonlEntries, readJsonlHeader, tailJsonl } from "../jsonl-tailer.ts";
 
 import { logger } from "../log.ts";
+import { SessionLiveError } from "./types.ts";
 import { getDeckModelRegistry } from "../auth-singleton.ts";
 import { looksLikePlaceholderKey } from "../credential-quality.ts";
 import { getEffectivePrelude } from "../orientation-store.ts";
@@ -176,10 +178,8 @@ export class InProcessAgentBridge implements AgentBridge {
 			throw new Error(`session ${sessionId} is already tailed as an external read-only session — stop the external process or resume with external: true`);
 		}
 		if (existing) await existing.handle.dispose();
-		if (opts.external !== true && isRecentlyModified(filePath)) {
-			throw new Error(
-				`session file was modified within the last 2 minutes — it may be owned by an external process; resume with external: true (read-only)`,
-			);
+		if (opts.external !== true && isSessionLeaseHeld(sessionId) === true) {
+			throw new SessionLiveError(sessionId);
 		}
 		if (opts.external === true) {
 			const cwd = header.cwd ?? process.cwd();
@@ -255,6 +255,10 @@ export class InProcessAgentBridge implements AgentBridge {
 			// unknown: leave the summarize mtime-window flag (honest UNVERIFIED).
 		}
 		return summaries;
+	}
+
+	sessionLeaseHeld(sessionId: string): boolean | null {
+		return isSessionLeaseHeld(sessionId);
 	}
 
 	private ensureModelRegistry(): Promise<ModelRegistry> {

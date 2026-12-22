@@ -23,6 +23,12 @@ export interface AgentBridge {
 	resumeSession(opts: ResumeSessionOpts): Promise<SessionHandle>;
 	getSession(sessionId: string): SessionHandle | undefined;
 	listSessions(opts: { cwd?: string }): Promise<SessionSummary[]>;
+	/**
+	 * Honest ownership signal: the kernel file-lease probe. Returns true when
+	 * an external omp process holds the lease for this session, false when it
+	 * is free, and null when undeterminable (e.g. no lease record).
+	 */
+	sessionLeaseHeld(sessionId: string): boolean | null;
 	/** Pin a session against the idle reaper while a client is subscribed. */
 	trackSubscriberAdded(sessionId: string, connectionId: string): void;
 	/** Drop a subscriber; once subscribers hit zero and idle window elapses, the reaper claims it. */
@@ -73,6 +79,22 @@ export interface AgentBridge {
 		response: PlanApprovalResponse,
 	): Promise<"settled" | "unknown">;
 	dispose(): Promise<void>;
+}
+
+/**
+ * Thrown when a deck-owned resume is requested for a session that is currently
+ * live (an external omp process holds its file lease). Routes translate this
+ * into a 409 with a machine-readable `code` so a client can offer a read-only
+ * watch instead of failing the row.
+ */
+export class SessionLiveError extends Error {
+	readonly code = "session-live";
+	constructor(sessionId: string) {
+		super(
+			`session ${sessionId} is live — an external omp process owns it; stop it first (or watch it read-only)`,
+		);
+		this.name = "SessionLiveError";
+	}
 }
 
 export interface RuntimeEnvUpdate {
