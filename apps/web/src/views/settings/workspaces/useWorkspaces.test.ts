@@ -63,10 +63,32 @@ mock.module("@/lib/settings-api", () => ({
 	},
 }));
 
+// Mirror of the real ApiError shape. Exported so that transitive imports
+// (the store, via useWorkspaces) never see `undefined` for it.
+class ApiError extends Error {
+	constructor(
+		public status: number,
+		public path: string,
+		public payload: string,
+	) {
+		super(`HTTP ${status} ${path}: ${payload}`);
+		this.name = "ApiError";
+	}
+	get code(): string | undefined {
+		try {
+			const parsed = JSON.parse(this.payload) as { code?: unknown };
+			return typeof parsed.code === "string" ? parsed.code : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+}
+
 mock.module("@/lib/api", () => ({
 	api: {
 		listWorkspaces: () => Promise.resolve({ workspaces: [], defaultCwd: "" }),
 	},
+	ApiError,
 }));
 
 // Import after the mocks are registered so the module under test picks them up.

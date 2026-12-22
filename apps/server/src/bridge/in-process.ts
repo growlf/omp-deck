@@ -1,6 +1,7 @@
 import {
 	createAgentSession,
 	isSessionLeaseHeld,
+	listAllSessions,
 	ModelRegistry,
 	probeSessionLeases,
 	SessionManager,
@@ -8,6 +9,11 @@ import {
 	type AgentSession,
 } from "@oh-my-pi/pi-coding-agent";
 import { getEnvApiKey } from "@oh-my-pi/pi-ai";
+// Not root-re-exported: bucket resolver (session-paths) and pinned-first
+// helpers (session-pins). Session-listing IS root-re-exported — listAllSessions
+// comes from the root.
+import { sessionDirForCwd } from "@oh-my-pi/pi-coding-agent/session/session-paths";
+import { loadPinnedSessionIds, sortPinnedFirst } from "@oh-my-pi/pi-coding-agent/session/session-pins";
 import { runExtensionCompact, runExtensionSetModel } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/compact-handler";
 import { getSessionSlashCommands } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/get-commands-handler";
 // `Model` is owned by `@oh-my-pi/pi-ai`, a transitive dep we don't bring in
@@ -175,7 +181,7 @@ export class InProcessAgentBridge implements AgentBridge {
 		const existing = this.active.get(sessionId);
 		if (existing?.handle.isResumed) {
 			if (opts.external === true) return existing.handle; // already live-tailed — no-op resume
-			throw new Error(`session ${sessionId} is already tailed as an external read-only session — stop the external process or resume with external: true`);
+			throw new SessionLiveError(sessionId);
 		}
 		if (existing) await existing.handle.dispose();
 		if (opts.external !== true && isSessionLeaseHeld(sessionId) === true) {
@@ -225,9 +231,23 @@ export class InProcessAgentBridge implements AgentBridge {
 	}
 
 	async listSessions(opts: { cwd?: string }): Promise<SessionSummary[]> {
-		const raw = opts.cwd
-			? await SessionManager.list(opts.cwd)
-			: await SessionManager.listAll();
+		// OMP_DECK_SESSIONS_DIR isolates the harness at a dedicated sessions root; unset = SDK default.
+		const sessionsRoot = process.env.OMP_DECK_SESSIONS_DIR?.trim() || undefined;
+		// Scoped path: the override root holds per-project buckets, so derive
+		// the bucket dir the SDK would use (pure, read-only) rather than
+		// scanning the root flat.
+		const bucketDir = opts.cwd && sessionsRoot
+			? sessionDirForCwd(opts.cwd, sessionsRoot)
+			: undefined;
+		let raw = opts.cwd
+			? await SessionManager.list(opts.cwd, bucketDir)
+			: await listAllSessions(undefined, sessionsRoot);
+		// Unscoped path: the SDK returns newest-mtime order only — apply
+		// pinned-first here (the old SessionManager.listAll applied it).
+		if (!opts.cwd) {
+			const pinned = await loadPinnedSessionIds();
+			raw = sortPinnedFirst(raw, pinned);
+		}
 		const summaries = raw.map((r) => summarize(r));
 		// P1 — refine ownership. Deck-live rows are authoritative from the
 		// active map (a live TailerSessionHandle owns the tail; a managed

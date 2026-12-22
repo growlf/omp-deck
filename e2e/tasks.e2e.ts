@@ -1,8 +1,5 @@
 import { expect, test } from "@playwright/test";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+import { AUTH_PASSWORD, STORAGE_STATE } from "./config.mjs";
 
 /**
  * F3: /tasks renders — authed, header "N tasks · M columns"; create one task
@@ -10,7 +7,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * check); title appears on screen.
  */
 
-const STORAGE_STATE = path.resolve(__dirname, ".tmp/storageState.json");
 
 test.describe("F3", () => {
   test.use({ storageState: STORAGE_STATE });
@@ -29,10 +25,12 @@ test.describe("F3", () => {
     // — the point is that the board reflects the new task.
     const sessionCookie = await (async () => {
       const login = await request.post("/login", {
-        form: { password: "e2e-test-password" },
+        form: { password: AUTH_PASSWORD },
         maxRedirects: 0,
       });
-      return login.headers()["set-cookie"]!.split(";")[0];
+      const setCookie = login.headers()["set-cookie"];
+      expect(setCookie).toBeTruthy();
+      return setCookie!.split(";")[0];
     })();
     const state = (await (await request.get("/api/tasks", { headers: { cookie: sessionCookie } })).json()).states[0];
     expect(state).toBeTruthy();

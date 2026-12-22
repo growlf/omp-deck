@@ -119,7 +119,9 @@ export default defineConfig({
 		},
 	},
 	build: {
-		outDir: "dist",
+		// Hermetic e2e builds into e2e/.tmp/dist (see e2e/config.mjs) — note the
+		// baked __SERVER_PORT__ below also follows OMP_DECK_PORT at build time.
+		outDir: process.env.OMP_DECK_BUILD_OUT_DIR?.trim() || "dist",
 		sourcemap: true,
 	},
 });

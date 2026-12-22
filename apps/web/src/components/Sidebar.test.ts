@@ -35,6 +35,71 @@ describe("SessionRow", () => {
 		const html = row({ title: "Live ext", live: true, ext: true, meta: "now", onArchive: () => {}, onClick: () => {} });
 		expect(html).not.toContain("Archive session");
 	});
+
+	test("external row renders a watch button", () => {
+		const html = row({ title: "Ext", ext: true, meta: "2h ago", onWatch: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain('aria-label="Watch session"');
+	});
+
+	test("external row does NOT render a take-over button", () => {
+		const html = row({ title: "Ext", ext: true, meta: "2h ago", onWatch: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).not.toContain('aria-label="Take over session"');
+	});
+
+	test("non-external row renders a take-over button", () => {
+		const html = row({ title: "Deck", meta: "2h ago", onTakeOver: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain('aria-label="Take over session"');
+	});
+
+	test("non-external row does NOT render a watch button", () => {
+		const html = row({ title: "Deck", meta: "2h ago", onTakeOver: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).not.toContain('aria-label="Watch session"');
+	});
+
+	test("take-over button renders disabled when takeOverDisabled", () => {
+		const html = row({ title: "Deck", meta: "2h ago", onTakeOver: () => {}, takeOverDisabled: true, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain('aria-disabled="true"');
+		const free = row({ title: "Deck", meta: "2h ago", onTakeOver: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(free).not.toContain('aria-disabled="true"');
+	});
+
+	test("external row with no onWatch renders no watch button", () => {
+		const html = row({ title: "Ext", ext: true, meta: "2h ago", onClick: () => {} });
+		expect(html).not.toContain('aria-label="Watch session"');
+	});
+
+	test("row renders take-over button with empty meta", () => {
+		const html = row({ title: "Deck", onTakeOver: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain('aria-label="Take over session"');
+	});
+
+	test("non-external row renders archive span and take-over button together in one row", () => {
+		const html = row({ title: "Deck", meta: "2h ago", onArchive: () => {}, onTakeOver: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain('aria-label="Take over session"');
+		expect(html).toContain('aria-label="Archive session"');
+	});
+
+	test("external row shows READ-ONLY badge and watch button together", () => {
+		const html = row({ title: "Ext", ext: true, meta: "2h ago", onWatch: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain("READ-ONLY");
+		expect(html).toContain('aria-label="Watch session"');
+	});
+
+	test("external row renders the row as a button element", () => {
+		const html = row({ title: "Ext", ext: true, meta: "2h ago", onWatch: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain('class="group block w-full');
+	});
+
+	test("non-external row renders the row as a button element", () => {
+		const html = row({ title: "Deck", meta: "2h ago", onTakeOver: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain('class="group block w-full');
+	});
+
+	test("external watch button renders enabled (no disabled state)", () => {
+		const html = row({ title: "Ext", ext: true, meta: "2h ago", onWatch: () => {}, onClick: () => {} } as Parameters<typeof SessionRow>[0]);
+		expect(html).toContain('aria-label="Watch session"');
+		expect(html).not.toContain('aria-disabled="true"');
+	});
 });
 
 describe("Sidebar", () => {
