@@ -1,6 +1,7 @@
 import {
 	createAgentSession,
 	ModelRegistry,
+	probeSessionLeases,
 	SessionManager,
 	settings as ompSettings,
 	type AgentSession,
@@ -227,7 +228,33 @@ export class InProcessAgentBridge implements AgentBridge {
 		const raw = opts.cwd
 			? await SessionManager.list(opts.cwd)
 			: await SessionManager.listAll();
-		return raw.map((r) => summarize(r));
+		const summaries = raw.map((r) => summarize(r));
+		// P1 — refine ownership. Deck-live rows are authoritative from the
+		// active map (a live TailerSessionHandle owns the tail; a managed
+		// row is owned by this deck). Disk-only rows get the SDK lease
+		// probe: held→external:true, unknown→keep the mtime-window fallback,
+		// free→omitted (probe beats the heuristic).
+		const diskOnlyIds = summaries
+			.filter((s) => !this.active.has(s.id))
+			.map((s) => s.id);
+		const { held, unknown } = probeSessionLeases(diskOnlyIds);
+		const heldSet = new Set(held);
+		const unknownSet = new Set(unknown);
+		for (const s of summaries) {
+			const entry = this.active.get(s.id);
+			if (entry) {
+				if (entry.handle.isResumed) s.external = true;
+				else delete s.external;
+				continue;
+			}
+			if (heldSet.has(s.id)) {
+				s.external = true;
+			} else if (!unknownSet.has(s.id)) {
+				delete s.external;
+			}
+			// unknown: leave the summarize mtime-window flag (honest UNVERIFIED).
+		}
+		return summaries;
 	}
 
 	private ensureModelRegistry(): Promise<ModelRegistry> {
@@ -1463,6 +1490,10 @@ function summarize(raw: any): SessionSummary {
 	const createdAt = String(raw.timestamp ?? raw.createdAt ?? raw.header?.timestamp ?? "");
 	const updatedAt = String(raw.modifiedAt ?? raw.updatedAt ?? createdAt);
 	const messageCount = Number(raw.messageCount ?? raw.count ?? 0);
+	// P1 — pure mtime-window heuristic. This is the only file-level ownership
+	// signal available here; listSessions refines it for deck-live and
+	// disk-only rows with the authoritative active map + lease probe.
+	const recentlyModified = filePath ? isRecentlyModified(filePath) : false;
 	return {
 		id,
 		path: filePath,
@@ -1471,6 +1502,7 @@ function summarize(raw: any): SessionSummary {
 		createdAt,
 		updatedAt,
 		messageCount,
+		...(recentlyModified ? { external: true } : {}),
 	};
 }
 
