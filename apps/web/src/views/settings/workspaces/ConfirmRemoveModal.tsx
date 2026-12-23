@@ -4,6 +4,25 @@ import { Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 
+/**
+ * Extract the server's `{ error: "..." }` body out of the throw from `api.ts`,
+ * which wraps failures as `HTTP <status> <path>: <body>`. Falls back to the
+ * raw message when the body is unparseable.
+ */
+export function serverErrorMessage(e: unknown): string {
+	const raw = e instanceof Error ? e.message : String(e);
+	const m = raw.match(/\{.*\}/);
+	if (m) {
+		try {
+			const parsed = JSON.parse(m[0]) as { error?: unknown };
+			if (typeof parsed.error === "string" && parsed.error) return parsed.error;
+		} catch {
+			// fall through to the raw message
+		}
+	}
+	return raw;
+}
+
 interface Props {
 	open: boolean;
 	cwd: string;
@@ -14,6 +33,22 @@ interface Props {
 /** Confirmation modal for removing a workspace (unpinning it). */
 export function ConfirmRemoveModal({ open, cwd, onClose, onConfirm }: Props) {
 	const [removing, setRemoving] = useState(false);
+	const [error, setError] = useState<string | undefined>();
+
+	async function handleRemove(): Promise<void> {
+		setRemoving(true);
+		setError(undefined);
+		try {
+			await onConfirm();
+		} catch (e) {
+			// Surface the failure inline and stay open so the user can retry
+			// or cancel — an invisible banner behind this overlay is how the
+			// remove flow silently no-ops.
+			setError(serverErrorMessage(e));
+		} finally {
+			setRemoving(false);
+		}
+	}
 
 	return (
 		<Modal open={open} onClose={onClose} widthClass="max-w-md">
@@ -34,6 +69,14 @@ export function ConfirmRemoveModal({ open, cwd, onClose, onConfirm }: Props) {
 				<div className="rounded-md border border-line bg-paper-2 px-3 py-2 font-mono text-xs text-ink-3 break-all">
 					{cwd}
 				</div>
+				{error ? (
+					<div
+						role="alert"
+						className="rounded-md border border-danger/30 bg-danger/10 px-3 py-2 font-mono text-xs text-danger"
+					>
+						{error}
+					</div>
+				) : null}
 			</div>
 			<div className="flex items-center justify-between gap-2 border-t border-line px-3 py-3">
 				<Button variant="ghost" size="sm" onClick={onClose}>
@@ -42,14 +85,7 @@ export function ConfirmRemoveModal({ open, cwd, onClose, onConfirm }: Props) {
 				<Button
 					variant="danger"
 					size="sm"
-					onClick={async () => {
-						setRemoving(true);
-						try {
-							await onConfirm();
-						} finally {
-							setRemoving(false);
-						}
-					}}
+					onClick={() => void handleRemove()}
 					disabled={removing}
 				>
 					<Trash2 className="h-3.5 w-3.5" />
