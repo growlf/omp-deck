@@ -209,3 +209,139 @@ describe("writeCapture", () => {
     ).toThrow(/outside the KB root/);
   });
 });
+
+import {
+  deckApiBase,
+  agentAuthHeader,
+  kbSearch,
+  kbList,
+  formatSearchResults,
+  formatTreeList,
+  type KbSearchResponse,
+  type KbTreeResponse,
+} from "./index.ts";
+
+describe("deckApiBase", () => {
+  test("defaults to loopback 8788 /api when unset", () => {
+    const saved = process.env.OMP_DECK_API_BASE;
+    const savedPort = process.env.OMP_DECK_PORT;
+    delete process.env.OMP_DECK_API_BASE;
+    delete process.env.OMP_DECK_PORT;
+    try {
+      expect(deckApiBase()).toBe("http://127.0.0.1:8788/api");
+    } finally {
+      if (saved === undefined) delete process.env.OMP_DECK_API_BASE;
+      else process.env.OMP_DECK_API_BASE = saved;
+      if (savedPort === undefined) delete process.env.OMP_DECK_PORT;
+      else process.env.OMP_DECK_PORT = savedPort;
+    }
+  });
+
+  test("respects OMP_DECK_API_BASE and trims trailing slashes", () => {
+    const saved = process.env.OMP_DECK_API_BASE;
+    process.env.OMP_DECK_API_BASE = "http://example.test:9999/api/";
+    try {
+      expect(deckApiBase()).toBe("http://example.test:9999/api");
+    } finally {
+      if (saved === undefined) delete process.env.OMP_DECK_API_BASE;
+      else process.env.OMP_DECK_API_BASE = saved;
+    }
+  });
+
+  test("trims trailing slashes from OMP_DECK_API_BASE", () => {
+    const saved = process.env.OMP_DECK_API_BASE;
+    process.env.OMP_DECK_API_BASE = "  http://example.test:9999/api///  ";
+    try {
+      expect(deckApiBase()).toBe("http://example.test:9999/api");
+    } finally {
+      if (saved === undefined) delete process.env.OMP_DECK_API_BASE;
+      else process.env.OMP_DECK_API_BASE = saved;
+    }
+  });
+});
+
+describe("agentAuthHeader", () => {
+  test("returns nothing when OMP_DECK_AGENT_TOKEN is unset", () => {
+    const saved = process.env.OMP_DECK_AGENT_TOKEN;
+    delete process.env.OMP_DECK_AGENT_TOKEN;
+    try {
+      expect(agentAuthHeader()).toEqual({});
+    } finally {
+      if (saved === undefined) delete process.env.OMP_DECK_AGENT_TOKEN;
+      else process.env.OMP_DECK_AGENT_TOKEN = saved;
+    }
+  });
+
+  test("returns the agent token header when set", () => {
+    const saved = process.env.OMP_DECK_AGENT_TOKEN;
+    process.env.OMP_DECK_AGENT_TOKEN = "tok-abc";
+    try {
+      expect(agentAuthHeader()).toEqual({ "X-Agent-Internal-Auth": "tok-abc" });
+    } finally {
+      if (saved === undefined) delete process.env.OMP_DECK_AGENT_TOKEN;
+      else process.env.OMP_DECK_AGENT_TOKEN = saved;
+    }
+  });
+});
+
+describe("formatSearchResults", () => {
+  test("renders a no-match message", () => {
+    const text = formatSearchResults({ query: "foo", results: [], totalMatches: 0, truncated: false });
+    expect(text).toContain("no matches");
+    expect(text).toContain('"foo"');
+  });
+
+  test("renders ranked results with score, kind and snippet", () => {
+    const body: KbSearchResponse = {
+      query: "foo",
+      results: [
+        { path: "a.md", title: "Alpha", dir: "", score: 100, matchKind: "stem", snippet: "" },
+        { path: "b.md", title: "Beta", dir: "x", score: 50, matchKind: "body", snippet: "some hit" },
+      ],
+      totalMatches: 2,
+      truncated: false,
+    };
+    const text = formatSearchResults(body);
+    expect(text).toContain("Alpha");
+    expect(text).toContain("a.md");
+    expect(text).toContain("score 100, stem");
+    expect(text).toContain("some hit");
+    expect(text).toContain("2 match(es)");
+  });
+
+  test("marks truncation", () => {
+    const body: KbSearchResponse = {
+      query: "q",
+      results: [{ path: "a.md", title: "A", dir: "", score: 1, matchKind: "stem", snippet: "" }],
+      totalMatches: 50,
+      truncated: true,
+    };
+    const text = formatSearchResults(body);
+    expect(text).toContain("truncated");
+    expect(text).toContain("of 50");
+  });
+});
+
+describe("formatTreeList", () => {
+  test("renders dirs and files with sizes", () => {
+    const body: KbTreeResponse = {
+      path: "",
+      dirs: [{ name: "articles", path: "articles", kind: "dir", mdCount: 3 }],
+      files: [{ name: "README.md", path: "README.md", kind: "file", size: 128 }],
+    };
+    const text = formatTreeList(body);
+    expect(text).toContain("articles/ (3 md)");
+    expect(text).toContain("README.md (128 B)");
+  });
+
+  test("renders an empty listing", () => {
+    const text = formatTreeList({ path: "", dirs: [], files: [] });
+    expect(text).toContain("(empty)");
+  });
+});
+
+describe("kbSearch input validation", () => {
+  test("rejects an empty query", async () => {
+    await expect(kbSearch("   ")).rejects.toThrow(/requires a query/);
+  });
+});
