@@ -13,6 +13,7 @@ import type {
 } from "@omp-deck/protocol";
 
 import { deckSlashCommandEntries } from "./deck-slash-commands.ts";
+import type { AgentBridge } from "./bridge/types.ts";
 
 import { logger } from "./log.ts";
 
@@ -36,11 +37,12 @@ const log = logger("slash-commands");
  * appears in the picker, just without help text. We never read the body since
  * the picker only needs the metadata.
  */
-export function buildSlashCommandsRouter(): Hono {
+export function buildSlashCommandsRouter(bridge: AgentBridge): Hono {
 	const app = new Hono();
 
 	app.get("/slash-commands", (c) => {
 		const cwd = c.req.query("cwd")?.trim();
+		const sessionId = c.req.query("sessionId")?.trim();
 
 		const userDir = path.join(homedir(), ".omp", "agent", "commands");
 		// Map keyed by command name so project entries can shadow user entries.
@@ -53,6 +55,17 @@ export function buildSlashCommandsRouter(): Hono {
 		}
 		for (const entry of loadBuiltinSlashCommands()) {
 			if (!byName.has(entry.name)) byName.set(entry.name, entry);
+		}
+
+		// Extension-registered commands from the live session (the deck's own
+		// dispatch path forwards them via runner.runScoped — see ext-commands.ts).
+		if (sessionId) {
+			const handle = bridge.getSession(sessionId);
+			if (handle) {
+				for (const entry of handle.listExtensionCommands()) {
+					byName.set(entry.name, entry);
+				}
+			}
 		}
 
 		for (const entry of readCommandDir(userDir, "user")) {

@@ -13,6 +13,11 @@ const SCOPE_STYLE: Record<SlashCommandScope, { className: string; label: string;
 		label: "builtin",
 		title: "Built-in omp slash command",
 	},
+	extension: {
+		className: "bg-accent/15 text-accent",
+		label: "extension",
+		title: "Extension-registered slash command (live, session-bound)",
+	},
 	project: {
 		className: "bg-accent-soft text-accent",
 		label: "project",

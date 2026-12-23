@@ -262,12 +262,18 @@ export class WsHub {
 					if (deck.kind === "consumed") return undefined;
 					if (deck.kind === "rewritten") return handle.prompt(deck.prompt, opts);
 					return handle
-						.dispatchSlashCommand(frame.text)
-						.then((sdk) => {
-							if (sdk.kind === "consumed") return undefined;
-							if (sdk.kind === "rewritten") return handle.prompt(sdk.prompt, opts);
-							return handle.prompt(frame.text, opts);
-						});
+						.dispatchExtensionCommand(frame.text)
+						.then((ext) => {
+							if (ext.kind === "consumed") return undefined;
+							if (ext.kind === "rewritten") return handle.prompt(ext.prompt, opts);
+							return handle
+								.dispatchSlashCommand(frame.text)
+								.then((sdk) => {
+									if (sdk.kind === "consumed") return undefined;
+									if (sdk.kind === "rewritten") return handle.prompt(sdk.prompt, opts);
+									return handle.prompt(frame.text, opts);
+								});
+						})
 				})
 				.catch(sendError);
 			return;
