@@ -36,6 +36,9 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
  * `/api/slash-commands` calls on every Vite reload is noise.
  */
 const slashCommandsCache = new Map<string, SlashCommand[]>();
+// Cache keyed by sessionId when available, else cwd. Two sessions on the
+// same cwd can register different extension commands, so cwd alone is not
+// a safe key.
 
 export function Composer() {
 	const session = useStore(selectActiveSession);
@@ -45,6 +48,8 @@ export function Composer() {
 	const setPlanMode = useStore((s) => s.setPlanMode);
 	const planModeEnabled = session?.planMode?.enabled ?? false;
 	const sessionCwd = session?.cwd;
+	// sessionId kept in the existing var below (re-assigned as a ref).
+	const pickerSessionId = session?.sessionId;
 	const pendingDraft = useStore((s) => s.pendingDraft);
 	const setPendingDraft = useStore((s) => s.setPendingDraft);
 	const queuedCount = session?.queuedPrompts.length ?? 0;
@@ -106,17 +111,18 @@ export function Composer() {
 			setSlashCommands([]);
 			return;
 		}
-		const cached = slashCommandsCache.get(sessionCwd);
+		const cacheKey = pickerSessionId ?? sessionCwd;
+		const cached = slashCommandsCache.get(cacheKey);
 		if (cached) {
 			setSlashCommands(cached);
 			return;
 		}
 		let cancelled = false;
 		void api
-			.listSlashCommands(sessionCwd)
+			.listSlashCommands(sessionCwd, pickerSessionId ?? undefined)
 			.then((res) => {
 				if (cancelled) return;
-				slashCommandsCache.set(sessionCwd, res.commands);
+				slashCommandsCache.set(cacheKey, res.commands);
 				setSlashCommands(res.commands);
 			})
 			.catch((err) => {
@@ -125,7 +131,7 @@ export function Composer() {
 		return () => {
 			cancelled = true;
 		};
-	}, [sessionCwd]);
+	}, [sessionCwd, pickerSessionId]);
 
 	// Derived state — the textarea draft tells us whether the picker is active.
 	// Active means the draft starts with "/" and the user hasn't yet typed a

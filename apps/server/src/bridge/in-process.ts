@@ -27,6 +27,7 @@ type SdkModel = {
 	input?: unknown[];
 };
 import { executeAcpBuiltinSlashCommand } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
+import { listExtensionCommands, dispatchExtensionCommand } from "../ext-commands.ts";
 import type {
 	AgentMessageJson,
 	AgentSessionEventJson,
@@ -912,6 +913,33 @@ export class InProcessSessionHandle implements SessionHandle {
 		return { kind: "consumed", output: result.output || "Done." };
 	}
 
+	listExtensionCommands(): import("@omp-deck/protocol").SlashCommand[] {
+		return listExtensionCommands(this.session as unknown as Parameters<typeof listExtensionCommands>[0]);
+	}
+
+	async dispatchExtensionCommand(text: string): Promise<SlashDispatchResult> {
+		if (!text.startsWith("/")) return { kind: "fallthrough" };
+		let result: Awaited<ReturnType<typeof dispatchExtensionCommand>>;
+		try {
+			result = await dispatchExtensionCommand(
+				this.session as unknown as Parameters<typeof dispatchExtensionCommand>[0],
+				text,
+			);
+		} catch (err) {
+			const message = `Slash command error: ${String((err as Error).message ?? err)}`;
+			log.warn(`extension slash dispatch threw for ${text.slice(0, 40)}: ${String(err)}`);
+			this.emitSyntheticSlashRoundTrip(text, message);
+			return { kind: "consumed", output: message };
+		}
+		if (result.kind === "fallthrough") return { kind: "fallthrough" };
+		if (result.kind === "failed") {
+			this.emitSyntheticSlashRoundTrip(text, result.output);
+			return { kind: "consumed", output: result.output };
+		}
+		this.emitSyntheticSlashRoundTrip(text, result.output || "Done.");
+		return { kind: "consumed", output: result.output || "Done." };
+	}
+
 	async dispatchSlashCommand(text: string): Promise<SlashDispatchResult> {
 		if (!text.startsWith("/")) return { kind: "fallthrough" };
 		const chunks: string[] = [];
@@ -1433,6 +1461,12 @@ export class TailerSessionHandle implements SessionHandle {
 		throw new Error(READ_ONLY_ERROR);
 	}
 	async dispatchDeckSlashCommand(): Promise<SlashDispatchResult> {
+		throw new Error(READ_ONLY_ERROR);
+	}
+	listExtensionCommands(): import("@omp-deck/protocol").SlashCommand[] {
+		return []; // tailer-backed (external) sessions have no live runner
+	}
+	async dispatchExtensionCommand(): Promise<SlashDispatchResult> {
 		throw new Error(READ_ONLY_ERROR);
 	}
 	async setPlanMode(): Promise<void> {

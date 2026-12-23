@@ -10,6 +10,7 @@ import type {
 	PlanModeContextWire,
 	ServerFrame,
 	SessionSnapshot,
+	SlashCommand,
 	SessionSummary,
 } from "@omp-deck/protocol";
 
@@ -187,6 +188,16 @@ export interface SessionHandle {
 	 * the WS hub can branch identically.
 	 */
 	dispatchDeckSlashCommand(text: string): Promise<SlashDispatchResult>;
+	/**
+	 * List extension-registered slash commands for this session (picker rows).
+	 * Returns [] for tailer-backed (external, read-only) sessions.
+	 */
+	listExtensionCommands(): SlashCommand[];
+	/**
+	 * Dispatch an extension-registered slash command. Delegates to the SDK's
+	 * extension runner. Returns "fallthrough" when the name isn't extension-registered.
+	 */
+	dispatchExtensionCommand(text: string): Promise<SlashDispatchResult>;
 	/**
 	 * Snapshot of context-window utilization. Returns `undefined` when the
 	 * underlying model has no declared context window.

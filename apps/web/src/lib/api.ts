@@ -131,8 +131,11 @@ export const api = {
 	deleteDraft(id: string): Promise<{ ok: true }> {
 		return request(`/sessions/${encodeURIComponent(id)}/draft`, { method: "DELETE" });
 	},
-	listSlashCommands(cwd?: string): Promise<ListSlashCommandsResponse> {
-		const q = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";
+	listSlashCommands(cwd?: string, sessionId?: string): Promise<ListSlashCommandsResponse> {
+		const params = new URLSearchParams();
+		if (cwd) params.set("cwd", cwd);
+		if (sessionId) params.set("sessionId", sessionId);
+		const q = params.toString() ? `?${params.toString()}` : "";
 		return request<ListSlashCommandsResponse>(`/slash-commands${q}`);
 	},
 	completeFilePath(cwd: string, q: string, limit = 20): Promise<ListFilePathsResponse> {

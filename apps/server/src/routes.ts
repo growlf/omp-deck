@@ -457,7 +457,7 @@ export function buildRouter(
 	app.route("/", buildInboxRouter(runner));
 	app.route("/", buildPlanFlowsRouter());
 	app.route("/", buildUtilityRouter());
-	app.route("/", buildSlashCommandsRouter());
+	app.route("/", buildSlashCommandsRouter(bridge));
 	app.route("/", buildFsRouter());
 	app.route("/", buildSettingsRouter(bridge, config, opts));
 	app.route("/", buildOrientationRouter());
