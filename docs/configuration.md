@@ -123,6 +123,7 @@ Values set in the launching shell override the managed `.env`, so Settings → W
 | `OMP_DECK_UPLOADS_ROOT` | `<dataDir>/uploads` | yes | Directory for per-session upload files. |
 | `OMP_DECK_WEB_DIST` | `undefined` (no fallback) | yes | Static web bundle dir. Containers set it to `""` (explicit empty → serving disabled, no fallback), so the server serves no static dist and Vite owns the web half. When unset: cwd-relative `public/`, `../web/dist`, `../../apps/web/dist`. |
 | `OMP_DECK_KB_ROOT` | `$HOME/kb` | yes | Knowledge base root. In the prod compose it is fixed to `$HOME/kb`. |
+| `OMP_KB_CAPTURE_DIR` (starter extension, optional) | `<kb>/captures/` | no | Capture dir for the `plannotator-kb` starter extension. Must stay inside the KB root; a value pointing outside the root is rejected at capture time. |
 | `OMP_DECK_ROADMAP_PATH` | `<repo>/ROADMAP.md` | no | Path to the roadmap file (the deck renders it as a view). Prod compose points it at the dev checkout's `ROADMAP.md` — override in the compose env if the fork lives elsewhere. |
 
 ### Logging

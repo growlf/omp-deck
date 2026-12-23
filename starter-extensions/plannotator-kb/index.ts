@@ -12,35 +12,59 @@
  *                       into the capture dir as a new markdown article.
  *
  * Capture target:
- *   $OMP_KB_CAPTURE_DIR, default ~/kb/thoughts/thoughts/.
+ *   $OMP_KB_CAPTURE_DIR, default <kb>/captures/ (NON-ephemeral, inside the KB root).
  *   The capture file records the source article, the review outcome and the
  *   human's feedback verbatim.
+ *
+ * ABI note: the plannotator:request ABI is documented only in Plannotator's
+ * own installed README / plannotator-events.ts, NOT in this repo. This
+ * extension does NOT claim the ABI is verified end-to-end in this repo.
  *
  * The extension never writes to the KB without a human decision in the
  * browser review — the annotate flow is the gate.
  */
 
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, extname, join, relative, resolve, sep } from "node:path";
 
 const REQUEST_CHANNEL = "plannotator:request";
-const KB_ROOT_DEFAULT = join(homedir(), "kb");
 
-function kbRoot(): string {
-  return process.env.OMP_DECK_KB_ROOT || KB_ROOT_DEFAULT;
+export function kbRoot(): string {
+  const fromEnv = process.env.OMP_DECK_KB_ROOT;
+  if (fromEnv && fromEnv.trim().length > 0) return resolve(fromEnv.trim());
+  return join(homedir(), "kb");
 }
 
-function captureDir(): string {
-  return process.env.OMP_KB_CAPTURE_DIR || join(kbRoot(), "thoughts", "thoughts");
+export function captureDir(): string {
+  const fromEnv = process.env.OMP_KB_CAPTURE_DIR;
+  if (fromEnv && fromEnv.trim().length > 0) {
+    const resolved = resolve(fromEnv.trim());
+    const root = kbRoot();
+    if (resolved !== root && !resolved.startsWith(root + "/")) {
+      throw new Error(`OMP_KB_CAPTURE_DIR is outside the KB root: ${resolved} (root: ${root})`);
+    }
+    return resolved;
+  }
+  // Non-ephemeral default, inside the KB root (not the ephemeral thoughts tree).
+  return join(kbRoot(), "captures");
 }
 
-function isKbFile(p: string): boolean {
-  return extname(p).toLowerCase() === ".md" && existsSync(p);
+/** Absolute-path containment check: resolved is inside the root (or is the root). */
+export function isWithinRoot(resolved: string, root: string): boolean {
+  return resolved === root || resolved.startsWith(root + "/");
 }
 
-function captureFilePath(sourcePath: string): string {
+export function isKbFile(p: string): boolean {
+  try {
+    return extname(p).toLowerCase() === ".md" && statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export function captureFilePath(sourcePath: string): string {
   const dir = captureDir();
   mkdirSync(dir, { recursive: true });
   const stem = basename(sourcePath, extname(sourcePath))
@@ -56,26 +80,30 @@ function captureFilePath(sourcePath: string): string {
   return candidate;
 }
 
-function relToKb(sourcePath: string): string {
+/** Path relative to the KB root, always forward-slash (portable in frontmatter/links). */
+export function relToKb(sourcePath: string): string {
   const root = kbRoot();
   const resolved = resolve(root, sourcePath);
-  if (resolved === root || resolved.startsWith(root + "/")) {
-    return resolved.slice(root.length + 1);
+  if (resolved === root) return ".";
+  const rel = relative(root, resolved);
+  if (rel && !rel.startsWith("..")) {
+    return rel.split(sep).join("/");
   }
-  return sourcePath;
+  return sourcePath.split(sep).join("/");
 }
 
-function writeCapture(sourcePath: string, feedback: string, approved: boolean): string {
+export function writeCapture(sourcePath: string, feedback: string, approved: boolean): string {
   const out = captureFilePath(sourcePath);
   const rel = relToKb(sourcePath);
   const today = new Date().toISOString().slice(0, 10);
   const tag = basename(sourcePath, extname(sourcePath)).replace(/[^a-zA-Z0-9_-]/g, "-").toLowerCase();
   const body = [
     "---",
-    "type: capture",
+    "type: knowledge",
     `created: ${today}`,
     `updated: ${today}`,
     `tags: [capture, src-${tag}]`,
+    `captured-from: [[${rel}]]`,
     "---",
     "",
     `# Capture from [[${rel}]]`,
@@ -92,12 +120,57 @@ function writeCapture(sourcePath: string, feedback: string, approved: boolean): 
   return out;
 }
 
+export interface AnnotateResult {
+  feedback: string;
+  approved: boolean;
+}
+
+/**
+ * Runtime guard for the plannotator:request annotate response.
+ * Fails closed: anything that isn't { status: "handled", result: { feedback: string, approved: boolean } }
+ * is rejected. Missing `approved` is treated as failure, never as approved.
+ */
+export function parseAnnotateResponse(response: unknown): AnnotateResult {
+  const r = response as {
+    status?: string;
+    result?: unknown;
+    error?: string;
+  } | null;
+  if (!r || r.status !== "handled") {
+    throw new Error(r?.error || `Plannotator returned status: ${r?.status ?? "unknown"}`);
+  }
+  const result = r.result;
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    throw new Error("Plannotator annotate response: missing or invalid `result` object");
+  }
+  const res = result as Record<string, unknown>;
+  if (typeof res.feedback !== "string") {
+    throw new Error("Plannotator annotate response: `result.feedback` must be a string");
+  }
+  // Approved must be an explicit boolean. Absent or non-boolean => fail closed.
+  if (res.approved !== true && res.approved !== false) {
+    throw new Error("Plannotator annotate response: `result.approved` must be a boolean");
+  }
+  return { feedback: res.feedback, approved: res.approved };
+}
+
 function requestAnnotate(pi: ExtensionAPI, filePath: string): Promise<string> {
   return new Promise((resolvePromise, rejectPromise) => {
     const requestId = `plannotator-kb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const timer = setTimeout(() => {
-      rejectPromise(new Error("Timed out waiting for Plannotator to respond."));
+    // Single settle path per invocation: clears the timer and ignores late responds.
+    const finish = (err?: Error, out?: string) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      if (err) rejectPromise(err);
+      else resolvePromise(out as string);
+    };
+
+    timer = setTimeout(() => {
+      finish(new Error("Timed out waiting for Plannotator to respond."));
     }, 15 * 60 * 1000);
 
     const request = {
@@ -105,22 +178,12 @@ function requestAnnotate(pi: ExtensionAPI, filePath: string): Promise<string> {
       action: "annotate",
       payload: { filePath, gate: true },
       respond: (response: unknown) => {
-        clearTimeout(timer);
-        const r = response as {
-          status?: string;
-          result?: { feedback?: string; approved?: boolean; exit?: boolean };
-          error?: string;
-        };
-        if (r.status !== "handled" || !r.result) {
-          rejectPromise(new Error(r.error || `Plannotator returned status: ${r.status ?? "unknown"}`));
-          return;
-        }
-        const feedback = r.result.feedback ?? "";
-        const approved = r.result.approved !== false; // treat explicit false as rejection
         try {
-          resolvePromise(writeCapture(filePath, feedback, approved));
+          const parsed = parseAnnotateResponse(response);
+          const out = writeCapture(filePath, parsed.feedback, parsed.approved);
+          finish(undefined, out);
         } catch (err) {
-          rejectPromise(err instanceof Error ? err : new Error(String(err)));
+          finish(err instanceof Error ? err : new Error(String(err)));
         }
       },
     };
@@ -138,9 +201,14 @@ export default function plannotatorKb(pi: ExtensionAPI): void {
         ctx.ui.notify("Usage: /kb-review <path-to-kb-file>", "warning");
         return;
       }
-      const resolved = resolve(kbRoot(), arg);
+      const root = kbRoot();
+      const resolved = resolve(root, arg);
+      if (!isWithinRoot(resolved, root)) {
+        ctx.ui.notify(`Path is outside the KB root: ${resolved}`, "error");
+        return;
+      }
       if (!isKbFile(resolved)) {
-        ctx.ui.notify(`KB file not found: ${resolved}`, "error");
+        ctx.ui.notify(`KB file not found (a .md file): ${resolved}`, "error");
         return;
       }
       try {
