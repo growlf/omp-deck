@@ -1,8 +1,8 @@
 # deck-server — direct-install default + branch-only guard (handoff)
 
-Branch: `deck-server` (committed + PR'd, not merged) · Basis: `main` @ `638c213` (fix(web): dev-cockpit gate parity — proxy /login + /uploads, redirect 401 → /login (#26)) · PR #32 OPEN (https://github.com/growlf/omp-deck/pull/32) — 6 commits, 58 files, +5465/−590 · not merged, not pushed
+Branch: `deck-server` (committed + merged) · Basis: `main` @ `638c213` (fix(web): dev-cockpit gate parity — proxy /login + /uploads, redirect 401 → /login (#26)) · PR #32 MERGED (https://github.com/growlf/omp-deck/pull/32) — 6 commits, 58 files, +5465/−590 · merged 2026-12-22 (squash `4d07a8f`)
 
-**Status: committed on `deck-server` (6 commits, HEAD `4f7745f91c`), PR #32 OPEN (not merged).** Whole-tree commit was owner-authorized (m04332); the CI web-build gate fix shipped in the 6th commit (`4f7745f91c`). Post-move verification 2026-12-19 (below): the direct install is running; the move is executed; the `.env` leak is accepted as-is.
+**Status: shipped via PR #32 — MERGED 2026-12-22 (squash `4d07a8f`).** Whole-tree commit was owner-authorized (m04332); the CI web-build gate fix shipped in the 6th commit (`4f7745f91c`). Post-move verification 2026-12-19 (below): the direct install is running; the move is executed; the `.env` leak is accepted as-is.
 
 ## Why this branch exists
 
@@ -80,7 +80,7 @@ Note: this file is tracked (`!.omp/hooks/pre/worktree-guard.js` in `.gitignore`)
 - No changes to `.github/workflows/ci.yml` beyond the two docker jobs' `continue-on-error` + name (direct-install matrix gates unchanged).
 - Unrelated workstreams (not part of this branch): the `feat/session-start-deck-restart` worktree (`.wt/session-start-deck-restart`, commit `ac5fdcc` — dev-stack restart hook at session start, never touches prod); the `.omp/hooks/pre/session-start-check.js` and `.omp/hooks/post/session-note.js` machine-local hooks (untracked, gitignored).
 
-## Path to resolution (not yet done)
+## Path to resolution (historical — merged via PR #32, 2026-12-22)
 
 1. **Review** the 12-file diff (`git diff`) — confirm scope is exactly the two pieces above, nothing else.
 2. **Rebase onto `origin/main`** (`e73013b`). Known conflict: #31 ("print the actual prod URL on start") touched 3 lines of `Start-OMP-Deck.sh` — the rewritten prod block lost that fix (`echo "Deck up (docker prod). Web on port 5173 (self-signed HTTPS)."` + no `open`). Resolve by keeping #31's fix in the new prod block: `https://<OMP_DECK_HOST or 127.0.0.1>:5173/` + `open`.
@@ -90,17 +90,17 @@ Note: this file is tracked (`!.omp/hooks/pre/worktree-guard.js` in `.gitignore`)
 
 ## 2026-12-19 — live verification, data move, and the `.env` leak (accepted as-is)
 
-Live verification and the production-data move ran on 2026-12-19 against the working tree (now committed on `deck-server`, PR #32 open):
+Live verification and the production-data move ran on 2026-12-19 against the working tree (now merged via PR #32 (squash `4d07a8f`, 2026-12-22)):
 
 - **Production data moved.** Backup copied verbatim to `~/prod-data-backup-2026-12-19/` (outside the repo, outside the data dir). `./data/` was then moved into `~/.omp-deck/`: `deck.db` (+ wal/shm), `drafts/` (5 JSON, 24 KB), `memory/` (`index.md` only), `env-audit.log`, `session-audit.log`, `onboarding.json`, `update-check.json`, `server.log`. `./data/` is now empty. The managed `.env` in `~/.omp-deck/.env` still holds only `OMP_DECK_WORKSPACES` (stale `/home/bun/...` paths — portability gap, owner call). Backup left in place; disposable once the owner is satisfied.
 - **Direct install running.** Restarted via `setsid nohup node bin/omp-deck.mjs >> ~/.omp-deck/server.log 2>&1 </dev/null &`. Verified: `ss -tlnp` shows `LISTEN 192.168.42.104:8788` only (loopback refuses); `https://192.168.42.104:8788/api/health` → 200 `{"ok":true,"version":"0.6.1"}`; `/` → 303 → `/login` (gate ON); `/api/tasks` → 401 (gate ON). 32 tasks behind the gate. The owner accepted the LAN-bound posture as-is (2026-12-19).
 - **`.env` leak — accepted as-is.** Repo-root `.env` (gitignored, compose-only — carries `OMP_DECK_HOST=192.168.42.104` + `OMP_DECK_AUTH_PASSWORD`) is auto-loaded by Bun into the spawned process. The shim fix (`bin/omp-deck.mjs` lines 89–93: `spawn("bun", ["--no-env-file", SERVER_ENTRY, ...args])`) is **not effectual** — the repo `.env` still loads inside the server's `InternalUrlRouter` import (a bare `bun` with no env-file load yet + the import + any use → LAN host + password in env). The boot log shows LAN host + `devMode:true` despite no HOST/AUTH/DEV in the process environ. Per the owner's decision (m00249), this is **not** being fixed in code this session — it is documented here so the LAN bind + gate-on state is honest rather than claimed-safe. Loopback exposure without the gate is the actual failure mode to avoid (do not bind beyond loopback without the password carried into the managed `.env`).
-- **Working tree clean:** 6 commits on `deck-server` (HEAD `4f7745f91c`), working tree clean. PR #32 OPEN (not merged, not pushed).
+- **Working tree clean:** 6 commits on `deck-server` (HEAD `4f7745f91c`), working tree clean. PR #32 MERGED (2026-12-22, squash `4d07a8f`).
 
 ## Known caveats
 
 - **Gates run on this tree** (2026-12-19) — `bun run typecheck` PASS (4 workspaces); `bun test` PASS (526 pass, 0 fail, 1358 expect, 56 files); `bun run build` PASS (bun 1.3.13 in this environment rejected the space-form `--cwd`; CI pins 1.3.14). Re-run after any further edit.
 - **Doc/code consistency** — the guard rewrite deliberately diverges from the older `.omp/hooks/pre/worktree-guard.js` shape (strict allowlist); the project AGENTS.md text already describes branch-only policy, so this should land consistently — do not re-add worktree requirements.
 - **Hook enforcement applies to sessions started after the change** — the file loads at session start, so edits only take effect in a new session (`.omp/hooks/pre/worktree-guard.js`). The hook itself reads the branch state from the containing checkout on every invocation (`branchAt()`, memoized per-handler), so there is no branch-state staleness beyond that.
-- **Branch state** — `deck-server` has 6 commits beyond local `main` (f4160b2f30 conversion · 88d904054e bun pin · 0488ce1d69 paired-test rollout + routines event/recovery/cap/queue fix · cbaacd2d91 session-list P2 · 026616f6e2 pre-existing ci/.gitignore hunks · 4f7745f91c CI web-build gate fix). Origin/main is 1 ahead (`e73013b`). PR #32 OPEN. If this work is abandoned, the alternative is to close the PR and discard the branch (owner decision).
+- **Branch state** — `deck-server` merged via PR #32 (squash `4d07a8f`, 2026-12-22): f4160b2f30 conversion · 88d904054e bun pin · 0488ce1d69 paired-test rollout + routines event/recovery/cap/queue fix · cbaacd2d91 session-list P2 · 026616f6e2 pre-existing ci/.gitignore hunks · 4f7745f91c CI web-build gate fix. PR #32 is merged; `main` is current (see ROADMAP.md).
 - **Misleading CI naming risk** — the docker jobs now say "(non-blocking)"; keep the matrix required in the branch-protection rule so they don't accidentally become required too.

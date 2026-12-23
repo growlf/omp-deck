@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { TasksView } from "./TasksView";
 
 describe("TasksView smoke", () => {
-	test("renders without throwing", () => {
+	test("renders the loading state at default state", () => {
 		const html = renderToString(
 			React.createElement(
 				MemoryRouter,
@@ -13,7 +13,7 @@ describe("TasksView smoke", () => {
 				React.createElement(TasksView),
 			),
 		);
-		expect(typeof html).toBe("string");
-		expect(html.length).toBeGreaterThan(0);
+		// Behavior-level: the default shell shows the loading state, not arbitrary content.
+		expect(html).toContain("Loading…");
 	});
 });

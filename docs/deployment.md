@@ -44,8 +44,11 @@ Set `OMP_DECK_AUTH_PASSWORD` in the process environment, or in the managed `.env
   compose setup (both at `/data/omp-deck`).
 - The gate runs at the HTTP edge (the Bun server), so it covers the API and
   the WebSocket path — opening a session or firing a command from any client
-  goes through it. The web half (Vite, port 5173) is a separate process, so
-  its shell is still reachable on the network: the API behind it is the gate.
+  goes through it. In the direct install the server also serves the built SPA
+  (the web half is in-process), so the gate covers everything; in the Vite dev
+  or the optional container path the web half is a separate Vite process
+  (port 5173), so its shell is still reachable on the network — the API behind
+  it is the gate.
 - Unset, the gate is off and the server serves everything on the bind
   address. The server logs a loud warning when it starts unauthenticated on
   a non-loopback bind — treat that warning as a stop sign.
@@ -131,7 +134,7 @@ Host deck-host
 
 The direct install (`bash Start-OMP-Deck.sh`, `bin/omp-deck.mjs`) is the default and the only path documented as recommended. The container files below ship as an explicit, optional alternative — they are not the default and are not mentioned as the main path.
 
-A `Dockerfile` and `docker-compose.yml` ship in the repo root. The image builds the server and web from source and runs both — the server on `8788` and the web UI (Vite) on `5173` (host networking — no `ports:` section; the default compose file binds `127.0.0.1`, override in `.env`).
+A `Dockerfile` and `docker-compose.yml` ship in the repo root. The optional image builds the server from source and does not bake a web build — Vite serves the web UI at runtime alongside the Bun server (the server on `8788`, the web UI (Vite) on `5173`); host networking — no `ports:` section; the default compose file binds `127.0.0.1`, override in `.env`.
 
 ```sh
 docker build -t omp-deck .

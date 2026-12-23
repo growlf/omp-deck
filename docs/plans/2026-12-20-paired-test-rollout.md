@@ -1,6 +1,6 @@
 # Paired-test rollout — every feature gets at least one test that proves it works
 
-Status: **SHIPPED** (2026-12-21). Layer A (bun test, ~14 files, ~200 tests) and Layer B (Playwright E2E, 3 specs, 7/7 green) are committed on `deck-server` in group C (`0488ce1d69`), PR #32 OPEN. The durable rule lives in `~/.omp/agent/AGENTS.md` (line ~60). This file remains the source of truth for the design; the tests it describes are no longer pending.
+Status: **SHIPPED** (2026-12-21). Layer A (bun test, ~14 files, ~200 tests) and Layer B (Playwright E2E, 3 specs, 7/7 green) are committed on `deck-server` in group C (`0488ce1d69`), swept into PR #32 — MERGED 2026-12-22 (squash `4d07a8f`). The durable rule lives in `~/.omp/agent/AGENTS.md` (line ~60). This file remains the source of truth for the design; the tests it describes are no longer pending.
 
 Related: `docs/plans/2026-12-19-deck-server-handoff.md` (deck-server branch state + packaging rule), `docs/plans/two-way-tui-gui-bridge.md` (parallel plan, same pattern), `.github/workflows/ci.yml` (gates this rollout extends).
 
@@ -95,8 +95,8 @@ Services explicitly deferred: `bridge-supervisor.ts` + `bridge/in-process.ts` (r
 
 ## Packaging + sign-off (unchanged from handoff)
 
-- All work on `deck-server` jointly — committed (6 commits, PR #32 OPEN). Sign-off gates merge; merge + local main sync remain owner-directed.
-- The deck-server working tree (event-trigger + restart-recovery + queue/notify fixes) is committed jointly on `deck-server` (group C, `0488ce1d69`), swept into PR #32 — it is NOT rebased around this work.
+- All work on `deck-server` jointly — committed (6 commits, PR #32 MERGED 2026-12-22, squash `4d07a8f`). Sign-off gates merge; merge + local main sync remain owner-directed (done: PR #32 merged by the owner).
+- The deck-server working tree (event-trigger + restart-recovery + queue/notify fixes) is committed jointly on `deck-server` (group C, `0488ce1d69`), swept into PR #32 — it was NOT rebased around this work.
 - E2E is a CI job, **not** a gate change — it lands as a new non-blocking job and does not alter the existing typecheck/test/build gates.
 
 ## Deliverable
