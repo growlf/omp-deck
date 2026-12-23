@@ -89,7 +89,7 @@ export function relToKb(sourcePath: string): string {
   if (rel && !rel.startsWith("..")) {
     return rel.split(sep).join("/");
   }
-  return sourcePath.split(sep).join("/");
+  throw new Error(`Source path outside KB root: ${sourcePath}`);
 }
 
 export function writeCapture(sourcePath: string, feedback: string, approved: boolean): string {
@@ -172,6 +172,8 @@ function requestAnnotate(pi: ExtensionAPI, filePath: string): Promise<string> {
     timer = setTimeout(() => {
       finish(new Error("Timed out waiting for Plannotator to respond."));
     }, 15 * 60 * 1000);
+    // Don't keep the process alive solely for a pending review.
+    (timer as { unref?: () => void }).unref?.();
 
     const request = {
       requestId,
