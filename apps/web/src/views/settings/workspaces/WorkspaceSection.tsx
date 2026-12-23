@@ -72,14 +72,13 @@ export function WorkspaceSection() {
 		}
 	}
 
+	// Propagate the error so the modal can show it inline and stay open.
 	async function handleConfirmRemove(cwd: string): Promise<void> {
 		setActionError(null);
 		setBusy(true);
 		try {
 			await unpin(cwd);
 			setRemoveCwd(null);
-		} catch (e) {
-			setActionError(e instanceof Error ? e.message : String(e));
 		} finally {
 			setBusy(false);
 		}
