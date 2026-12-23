@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Add an item to the prod omp-deck inbox.
 #
-# Resolves the password (OMP_DECK_AUTH_PASSWORD, else ~/Projects/omp-deck/.env),
+# Resolves the password (OMP_DECK_AUTH_PASSWORD, else ~/.omp-deck/.env),
 # logs in, POSTs the item, prints the resulting id. NEVER prints the password
 # or the session cookie.
 #
@@ -12,13 +12,13 @@
 #   --dry-run  print the resolved request instead of sending it
 #
 # Env overrides:
-#   OMP_DECK_HOST / OMP_DECK_PORT   (default 127.0.0.1 / 8788; use 8789 for the unauthenticated dev deck)
-#   OMP_DECK_ENV_FILE                (default ~/Projects/omp-deck/.env)
+#   OMP_DECK_HOST / OMP_DECK_PORT   (default 192.168.42.104 / 8788; on this machine the direct-install prod binds the LAN IP — loopback:8788 is refused. 127.0.0.1:8787 is billion-context, NOT the deck. For the unauthenticated dev deck use OMP_DECK_HOST=127.0.0.1 OMP_DECK_PORT=8789)
+#   OMP_DECK_ENV_FILE                (default ~/.omp-deck/.env — the direct-install managed data dir; the repo .env is NOT read)
 #   OMP_DECK_AUTH_PASSWORD           (overrides the .env read)
 set -euo pipefail
 
-ENV_FILE="${OMP_DECK_ENV_FILE:-$HOME/Projects/omp-deck/.env}"
-HOST="${OMP_DECK_HOST:-127.0.0.1}"
+ENV_FILE="${OMP_DECK_ENV_FILE:-$HOME/.omp-deck/.env}"
+HOST="${OMP_DECK_HOST:-192.168.42.104}"
 PORT="${OMP_DECK_PORT:-8788}"
 
 KIND=""; TITLE=""; BODY=""; BODY_FILE=""; SOURCE=""; DRY_RUN=0
@@ -66,7 +66,7 @@ HDR="$TDIR/hdr"
 curl -sk -o /dev/null -D "$HDR" -X POST "https://$HOST:$PORT/login" \
   -H 'content-type: application/x-www-form-urlencoded' \
   --data-urlencode "password=$PW"
-head -1 "$HDR" | grep -q " 303" || { echo "login failed: $(head -1 "$HDR")" >&2; exit 1; }
+head -1 "$HDR" | grep -q " 303" || { echo "login failed: $(head -1 "$HDR")" >&2; echo "hint: an exported OMP_DECK_AUTH_PASSWORD in the launcher shell wins over the managed .env (fallback-only) — if this .env 401s, the launcher exported a different value; ask the user rather than guessing" >&2; exit 1; }
 grep -i '^set-cookie:' "$HDR" | cut -d';' -f1 | tr -d '\r' > "$TDIR/cookie"
 
 PAYLOAD="$TDIR/payload.json"

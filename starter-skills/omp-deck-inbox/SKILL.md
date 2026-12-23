@@ -6,11 +6,11 @@ tags: [omp-deck, inbox, capture, workflow]
 
 # omp-deck Inbox
 
-The prod omp-deck (`127.0.0.1:8788`, HTTPS self-signed, session-gated) has **no CLI or MCP tool for the inbox**. The only path is the HTTP API the UI (`InboxView.tsx`) uses: log in, capture the session cookie, then `POST`/`GET`/`DELETE` inbox items. The dev stack on `:8789` is unauthenticated but read-only/disposable — use the prod port for real captures.
+The prod omp-deck (https `192.168.42.104:8788` as of 2026-12-22 — direct install bound to the LAN IP, NOT loopback; HTTPS self-signed; session-gated) has **no CLI or MCP tool for the inbox**. The only path is the HTTP API the UI (`InboxView.tsx`) uses: log in, capture the session cookie, then `POST`/`GET`/`DELETE` inbox items. The dev stack on `:8789` is unauthenticated but read-only/disposable — use the prod port for real captures.
 
 ## Preconditions
 
-- Password: `OMP_DECK_AUTH_PASSWORD` from `~/Projects/omp-deck/.env` (never echo it), or the value the user pastes in chat. The running container is the source of truth — compose reads `.env` at invocation and an **exported shell variable always wins** (see `.wt/live-session-hybrid/start-OMP-Deck.sh`, `env_var()`), so a `.env` value that 401s usually means the launcher shell exported a different variable at container-creation time. Ask the user rather than guessing.
+- Password: `OMP_DECK_AUTH_PASSWORD` from `~/.omp-deck/.env` (the direct-install managed data dir; never echo it), or the value the user pastes in chat. The launching shell's exported variable is the source of truth — the managed `.env` is loaded by the server **only as a fallback** (`loadManagedEnvIntoProcess()` fills only absent vars), so a `.env` value that 401s usually means the launcher shell exported a different variable at process-creation time. Ask the user rather than guessing. (`127.0.0.1:8787` on this machine is **billion-context**, NOT the deck — do not confuse the two.)
 - HTTPS self-signed: every call uses `curl -sk`. Plain HTTP to the prod port is rejected (connection closed).
 - Cookie: `omp-deck-session`; 12h TTL; `Path=/`; `HttpOnly`; `Secure` under TLS.
 
@@ -19,7 +19,7 @@ The prod omp-deck (`127.0.0.1:8788`, HTTPS self-signed, session-gated) has **no 
 1. Resolve the password (env var, else `.env`) — never print it.
 2. Log in. Note the form field is `password`, content-type is `application/x-www-form-urlencoded`:
    ```bash
-   curl -sk -o /dev/null -D /tmp/_hdr -X POST https://127.0.0.1:8788/login \
+   curl -sk -o /dev/null -D /tmp/_hdr -X POST https://192.168.42.104:8788/login \
      -H 'content-type: application/x-www-form-urlencoded' \
      --data-urlencode "password=<value>"
    ```
@@ -31,7 +31,7 @@ The prod omp-deck (`127.0.0.1:8788`, HTTPS self-signed, session-gated) has **no 
    ```bash
    curl -sk -o /tmp/_out -H 'content-type: application/json' -b /tmp/_cookie \
      -X POST --data-binary @/tmp/_payload.json \
-     https://127.0.0.1:8788/api/inbox
+     https://192.168.42.104:8788/api/inbox
    ```
    Body: `{"kind":"idea","title":"...","body":"...","source":"..."}`. Expect `HTTP 201` + `{id, kind, title, body, source, createdAt}`.
 4. Read/list: `GET /api/inbox?kind=idea&includeProcessed=1`, `GET /api/inbox/<id>`; `DELETE /api/inbox/<id>` removes one.
