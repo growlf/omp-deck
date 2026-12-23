@@ -15,6 +15,7 @@ import { QueuedMessage } from "./messages/QueuedMessage";
 import { LazyImage } from "./messages/LazyImage";
 import { Markdown } from "@/lib/markdown";
 import { PlanApproval } from "./messages/PlanApproval";
+import { PlanFlowsPanel } from "./PlanFlowsPanel";
 
 export function Chat() {
 	const session = useStore(selectActiveSession);
@@ -133,6 +134,7 @@ export function Chat() {
 					{session.pendingPlanApproval ? (
 						<PlanApproval session={session} />
 					) : null}
+					<PlanFlowsPanel />
 				</div>
 			</div>
 		</div>

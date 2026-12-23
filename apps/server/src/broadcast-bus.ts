@@ -1,4 +1,4 @@
-import type { ServerFrame } from "@omp-deck/protocol";
+import type { ServerFrame, PlanFlowStatus } from "@omp-deck/protocol";
 
 /**
  * Singleton fan-out for non-session-scoped events the deck wants every
@@ -15,6 +15,7 @@ export type BroadcastFrame = Extract<
 	| { type: "skills_changed" }
 	| { type: "kb_changed" }
 	| { type: "memory_changed" }
+	| { type: "plan_flow_updated"; flowId: string; status: PlanFlowStatus }
 	| { type: "oauth_consent" }
 	| { type: "oauth_progress" }
 	| { type: "oauth_prompt" }

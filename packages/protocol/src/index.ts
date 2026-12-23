@@ -1082,6 +1082,136 @@ export type ClientFrame =
 	  };
 
 /** Server → Client. */
+// ─────────────────────────────────────────────────────────────────────────────
+// Plan flows (options → consensus → approved → executing → done/rejected)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type PlanFlowStatus =
+	| "options"
+	| "consensus"
+	| "awaiting-approval"
+	| "approved"
+	| "executing"
+	| "done"
+	| "rejected";
+
+export type PlanFlowPhase = "review" | "consensus";
+
+export interface PlanFlowOption {
+	/** Canonical option title (collated: case-insensitive dedupe, first-seen casing). */
+	title: string;
+	/** Number of reviewer submissions that proposed this option. */
+	votes: number;
+	/** Which reviewer lenses proposed it. */
+	lenses: string[];
+	/** Merged summary across proposing reviewers (first-seen non-empty summary). */
+	summary: string;
+}
+
+export interface PlanFlow {
+	id: string;
+	title: string;
+	basePrompt: string;
+	status: PlanFlowStatus;
+	optionCount: number;
+	majorityOption?: string;
+	/** Work-agent identity recorded when pair execution starts (executing only). */
+	workOwner?: string;
+	/** Watcher-agent identity recorded when pair execution starts (executing only). */
+	watcherOwner?: string;
+	rejectionReason?: string;
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface PlanFlowSubmission {
+	id: string;
+	flowId: string;
+	phase: PlanFlowPhase;
+	lens: string;
+	/** Review-phase option title (validated). Absent on consensus submissions. */
+	option?: string;
+	/** Consensus-phase pick of a collated option title (validated). Absent on review submissions. */
+	selectedOption?: string;
+	summary: string;
+	confidence?: string;
+	pros?: string[];
+	cons?: string[];
+	risks?: string[];
+	tests?: string[];
+	createdAt: string;
+}
+
+export interface PlanFlowCheckpoint {
+	id: string;
+	flowId: string;
+	by: "work" | "watcher";
+	kind: "on-track" | "documented" | "tests-written" | "tests-run" | "guide";
+	detail: string;
+	createdAt: string;
+}
+
+export interface CreatePlanFlowRequest {
+	title: string;
+	basePrompt?: string;
+}
+
+/** Body for POST /api/plan-flows/:id/review — one reviewer's validated output. */
+export interface SubmitPlanFlowReviewRequest {
+	lens: string;
+	option: string;
+	summary: string;
+	confidence?: string;
+	pros?: string[];
+	cons?: string[];
+	risks?: string[];
+	tests?: string[];
+}
+
+/** Body for POST /api/plan-flows/:id/consensus — one consensus subagent's pick. */
+export interface SubmitPlanFlowConsensusRequest {
+	lens: string;
+	/** Canonical option title picked from the collated review options. */
+	selectedOption: string;
+	summary: string;
+	confidence?: string;
+}
+
+export interface RejectPlanFlowRequest {
+	reason?: string;
+}
+
+export interface StartPlanFlowPairRequest {
+	work: { name: string; notes?: string };
+	watcher: { name: string; notes?: string };
+}
+
+export interface AddPlanFlowCheckpointRequest {
+	by: "work" | "watcher";
+	kind: PlanFlowCheckpoint["kind"];
+	detail?: string;
+}
+
+export interface PlanFlowListResponse {
+	flows: PlanFlow[];
+}
+
+export interface PlanFlowDetail {
+	flow: PlanFlow;
+	options: PlanFlowOption[];
+	submissions: PlanFlowSubmission[];
+	checkpoints: PlanFlowCheckpoint[];
+	/** Valid=true means the 3-consensus wave succeeded and a majority winner exists. */
+	consensusValid: boolean;
+	majorityOption: string | null;
+}
+
+export type PlanFlowUpdatePayload = {
+	type: "plan_flow_updated";
+	flowId: string;
+	status: PlanFlowStatus;
+};
+
 export type ServerFrame =
 	| { type: "hello"; connectionId: string }
 	| { type: "pong" }
@@ -1095,6 +1225,8 @@ export type ServerFrame =
 	| { type: "skills_changed" }
 	/** Broadcast frame: any KB file under the watched root mutated. Clients refetch. */
 	| { type: "kb_changed" }
+	/** Broadcast frame: any plan-flow mutation occurred. Clients refetch. */
+	| { type: "plan_flow_updated"; flowId: string; status: PlanFlowStatus }
 	/** Broadcast frame: any memory file under the watched memory root mutated. Clients refetch. */
 	| { type: "memory_changed" }
 	/** OAuth: SDK has produced the consent URL; client opens it in a new tab. */

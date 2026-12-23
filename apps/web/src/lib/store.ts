@@ -110,6 +110,10 @@ interface StoreState {
 	 * changes — keeps the kanban view live without polling.
 	 */
 	tasksChangeCounter: number;
+	/** Monotonic counter bumped every time the server broadcasts a plan_flow_updated
+	 * frame (any plan-flow mutation: create, review/consensus/approve/reject/pair/
+	 * checkpoint/done). The PlanFlowsPanel subscribes and refetches on bump. */
+	planFlowsChangeCounter: number;
 
 	/**
 	 * Mirror of {@link tasksChangeCounter} for the skill catalog. Bumped on every
@@ -241,6 +245,7 @@ export const useStore = create<StoreState>()(
 		subscribed: new Set<string>(),
 		toolView: { allCollapsed: false, perCard: {} },
 		tasksChangeCounter: 0,
+		planFlowsChangeCounter: 0,
 		skillsChangeCounter: 0,
 		kbChangeCounter: 0,
 		memoryChangeCounter: 0,
@@ -626,6 +631,10 @@ function handleFrame(
 
 		case "tasks_changed":
 			set((s) => ({ tasksChangeCounter: s.tasksChangeCounter + 1 }));
+			return;
+
+		case "plan_flow_updated":
+			set((s) => ({ planFlowsChangeCounter: s.planFlowsChangeCounter + 1 }));
 			return;
 
 		case "skills_changed":
