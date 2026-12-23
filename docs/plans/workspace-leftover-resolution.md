@@ -1,13 +1,13 @@
 # Workspace UI — leftover work + resolution path
 
-Branch: `chore/workspace-leftover` (worktree `.wt/workspace-leftover`) · Basis: `main` @ 4e39835 (post PR #9 squash-merge of the workspace-UI feature)
+Branch: `chore/workspace-leftover` (worktree `.wt/workspace-leftover`) · Basis: `main` @ 4e39835 (post PR #9 squash-merge of the workspace-UI feature) · **HISTORICAL (2026-12-23)** — this plan is settled. The base branch and the two stale worktrees are no longer present; the work it describes was consolidated and shipped. This file is kept for the record; do not reuse it as a live plan. Any cleanup still pending requires explicit owner confirmation.
 
 ## Why this branch exists
 
 Two stale worktrees/branches held around the workspace-UI feature at different stages of the work:
 
-- `.wt/livetail-blob` (branch `livetail-blob`, edb1409) — carried the feature end-to-end but was squash-merged into `main` (PR #9). Nothing it contains is missing from `main` except documentation artifacts.
-- `.wt/livetail-fixes` (branch `chore/livetail-fixes`, f66e585) — carried a small two-file WIP fix only. The branch also drifted a bit behind `main` (it lacks the PR #9 and PR #7 trees), and most of its "recovered" stash content turned out to be superseded or out-of-scope.
+- `.wt/livetail-blob` (branch `livetail-blob`, edb1409) — carried the feature end-to-end but was squash-merged into `main` (PR #9). Nothing it contains is missing from `main` except documentation artifacts. **(GONE — worktree and branch no longer exist as of 2026-12-23.)**
+- `.wt/livetail-fixes` (branch `chore/livetail-fixes`, f66e585) — carried a small two-file WIP fix only. The branch also drifted a bit behind `main` (it lacks the PR #9 and PR #7 trees), and most of its "recovered" stash content turned out to be superseded or out-of-scope. **(GONE — worktree and branch no longer exist as of 2026-12-23.)**
 
 Everything still worth keeping from both was consolidated into this worktree/branch, with a written path to final resolution back to `main`.
 
@@ -35,11 +35,11 @@ Everything still worth keeping from both was consolidated into this worktree/bra
 
 ## Path to final resolution
 
-1. **Review** — `git diff main...chore/workspace-leftover` — confirm exactly: 13 docs + 2 agent specs + 2 scripts + 2 files changed (`utils.ts`, `AddWorkspaceModal.tsx`) + this doc. No deletions, no `main` paths touched except the two files above.
-2. **Verify** — `bun install --frozen-lockfile` · `bun run typecheck` (4 packages, expected exit 0) · `bun run --filter '@omp-deck/web' build` · `bun test` across the workspace-UI-adjacent suites.
+1. **Review** — **(historically:)** `git diff main...chore/workspace-leftover` — confirm exactly: 13 docs + 2 agent specs + 2 scripts + 2 files changed (`utils.ts`, `AddWorkspaceModal.tsx`) + this doc. No deletions, no `main` paths touched except the two files above. This branch is no longer present; the review it describes is settled.
+2. **Verify** — **(historically:)** `bun install --frozen-lockfile` · `bun run typecheck` (4 packages, expected exit 0) · `bun run --filter '@omp-deck/web' build` · `bun test` across the workspace-UI-adjacent suites.
 3. **Push + PR** — `git push -u origin chore/workspace-leftover` · `gh pr create --repo growlf/omp-deck --base main --head chore/workspace-leftover`. PR body must say what it carries and why `main` is the base.
 4. **Review + merge** — review the PR diff; merge. Do **not** merge while the PR contains anything beyond the four groups above.
-5. **Post-merge cleanup** — remove this worktree (`git worktree remove .wt/workspace-leftover`), delete the branch (`git branch -d chore/workspace-leftover`), then the same for the two stale worktrees (`git worktree remove .wt/livetail-blob .wt/livetail-fixes`, `git branch -d livetail-blob chore/livetail-fixes`); `git push origin --delete chore/workspace-leftover chore/livetail-fixes livetail-blob` after their branches are merged or obsolete. Do **not** auto-delete anything; each step requires explicit confirmation.
+5. **Post-merge cleanup** — remove this worktree (`git worktree remove .wt/workspace-leftover`), delete the branch (`git branch -d chore/workspace-leftover`), then the same for the two stale worktrees (`git worktree remove .wt/livetail-blob .wt/livetail-fixes`, `git branch -d livetail-blob chore/livetail-fixes`); `git push origin --delete chore/workspace-leftover chore/livetail-fixes livetail-blob` after their branches are merged or obsolete. Do **not** auto-delete anything; each step requires explicit confirmation. **(Settled: as of 2026-12-23 none of the three worktrees or branches remain; stale remote-tracking refs should be pruned with `git fetch --prune` — see A-phase.)**
 6. **Backups** — `stash@{1}` (livetail WIP) and `stash@{0}` (dev-in-container docs) stay untouched; the worktrees were backed up by this branch's commit before any deletion.
 
 ## Known caveats

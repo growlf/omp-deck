@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ChatView } from "./ChatView";
 
 describe("ChatView smoke", () => {
-	test("renders without throwing", () => {
+	test("renders the session picker and the composer at default state", () => {
 		const html = renderToString(
 			React.createElement(
 				MemoryRouter,
@@ -13,7 +13,9 @@ describe("ChatView smoke", () => {
 				React.createElement(ChatView),
 			),
 		);
-		expect(typeof html).toBe("string");
-		expect(html.length).toBeGreaterThan(0);
+		// Behavior-level: the default shell shows the empty session picker
+		// (start-a-session state) and the composer textarea, not arbitrary content.
+		expect(html).toContain("Start a session");
+		expect(html).toContain("<textarea");
 	});
 });

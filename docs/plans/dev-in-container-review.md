@@ -1,4 +1,4 @@
-# Review — dev-in-container (PR #4, worktree feat/dev-in-container @ 1fd7859)
+# Review — dev-in-container (PR #4, worktree feat/dev-in-container @ 1fd7859) · MERGED 2026-11-28 (squash)
 > **SUPERSEDED (2026-11-29)** — the whole-repo-mount + named-shadow-volume shape verified here is dead. Current shape: prod loopback `127.0.0.1:8788` (server) + `127.0.0.1:5173` (Vite) with host-side `kb`/`data`/`agent` binds; dev loopback `127.0.0.1:8789` (server) + `127.0.0.1:5174` (Vite) with `.deck-dev` seeded copies (kb/data/agent), surgical mounts (manifests + node_modules + packages/ + apps/ — no repo root, no .git, no root .env), shared ./workspace, no shadow volumes. Loopback-only; plain HTTP by default (HTTPS when dev certs exist under apps/web/ssl/). Dated content below is history, not the current design.
 
 Reviewed 2026-11-28 by four independent subagents, each loaded with the review skill
@@ -206,4 +206,4 @@ corrected via REST API. **Merge decision remains human-only; nothing has been pu
 The user's uncommitted main checkout (`feat/merge-marceloj-fixes`) was never read, edited,
 reverted or staged. Production stack on port 8788 and billion-context on 8787 were never touched.
 Dev stack is down; worktree and branch `feat/dev-in-container` are kept in place, no merge/push/PR
-was performed beyond what was already done (PR #4 open, unmerged).
+was performed beyond what was already done (PR #4 MERGED 2026-11-28, squash).
