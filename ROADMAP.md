@@ -73,12 +73,12 @@ the repo (`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked
 - **Dev stack:** direct host-side `bun run dev` (server + Vite on 5173, same agent home — nothing isolated) — the optional dev-in-container variant remains
 - **Live verification 2026-12-19:** direct install executed; data moved to `~/.omp-deck/`, backup at `~/prod-data-backup-2026-12-19/` (see `docs/plans/deck-server-direct-install.md` + `-runbook.md`)
 - **Two-way TUI ↔ GUI bridge:** design accepted 2026-12-19 — see `docs/plans/two-way-tui-gui-bridge.md` (not yet shipped)
-- **Merged to main (2026-12-22/23):** PR #32 deck-server conversion (`4d07a8f`, squash) · PR #33 (`accd679`) · PR #34 honest-lease-guards (`681cdcd`) · PR #35 watch-mode UX re-land (`c6ea7ba`) · PR #36 session-disposed broadcast (`eb436bb`) · PR #37 plan-flows (`d35f181`) · PR #38 starter-skills refresh (`b4a71af`). PRs #29/#30 closed unmerged.
+- **Merged to main (2026-12-22/23):** PR #32 deck-server conversion (`4d07a8f`, squash) · PR #33 (`accd679`) · PR #34 honest-lease-guards (`681cdcd`) · PR #35 watch-mode UX re-land (`c6ea7ba`) · PR #36 session-disposed broadcast (`eb436bb`) · PR #37 plan-flows (`d35f181`) · PR #38 starter-skills refresh (`b4a71af`) · PR #39 workspace-remove fix (`e4acfb0`) · PR #40 docs-hygiene + GUI coverage (`c4c649d`) · PR #41 starter-extensions plannotator-kb (`30ccf41`). PRs #29/#30 closed unmerged.
 - **Open item:** issue #24 — windows-latest CI roadmap-service test (path.resolve normalization vs verbatim env-var assertion; test-only fix — owner's call)
-- **In flight (uncommitted):** `workspace-remove-modal-error` @ `c884eb5` (modal owns error state + propagates; F6 e2e; green; held for owner push/PR sign-off) — branch `workspace-remove-modal-error` off `b4a71af`
+- **In flight:** nothing — `workspace-remove-modal-error` merged via PR #39 (`e4acfb0`); docs-hygiene merged via PR #40 (`c4c649d`). `plan-flows` and `skills-direct-install` branches deleted (local + remote).
 - **Skills:** 115 native skills loaded, no API key required
 - **Git remotes:** `origin` (this fork), `upstream` (Shreyans13/omp-deck)
-- **Sync state (2026-12-23):** `main` == `origin/main` (`b4a71af`) — clean, pushed; no open PRs; stale worktree/branch cleanup pending owner decision (12 merged/closed remote branches remain on origin). Main checkout allows refs-only fetch + fast-forward sync — no rebase/merge without owner approval.
+- **Sync state (2026-12-23):** `main` == `origin/main` (`30ccf41`) — clean, pushed; no open PRs. All 12 stale remote branches + `docs-hygiene` + `workspace-remove-modal-error` deleted (local + remote, 2026-12-22, owner-authorized). Main checkout allows refs-only fetch + fast-forward sync — no rebase/merge without owner approval.
 
 ---
 
@@ -96,8 +96,7 @@ the repo (`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked
 
 **KB & Memory work** — DONE (2026-12-10). `/api/kb/lint`, git versioning of ~/kb (baseline `116ca37`), thought→article promote, deck-managed memory store (`/memory/*`), agent-side RAG hook (user-level `~/.omp/agent/hooks/pre/rag.js`), and `/roadmap` cockpit route. Committed: memory manager (`62ced8e`), lint + promote (`2632504`), roadmap visibility (`19a497a`), docs + AGENTS.md (`5015028`).
 
-**In flight (uncommitted, unpushed):**
-- `workspace-remove-modal-error` @ `c884eb5` — workspace-remove modal owns error state + propagates (Layer A + F6 e2e) — held for owner push/PR sign-off
+**In flight (uncommitted, unpushed):** nothing. `workspace-remove-modal-error` merged (PR #39, `e4acfb0`).
 
 **Decision points:** (1) session-type indicator for non-resumed sessions (deferred — no honest derivation); (2) provider-auth verification; (3) issue #24 — windows-latest CI roadmap-service test (test-only fix); (4) two-way TUI ↔ GUI bridge — accepted design, not shipped (token-auth gate pending owner authorization).
 
@@ -147,11 +146,11 @@ No open issues. Their work focused on bug fixes:
 
 ## Planned Work (reconciled 2026-12-23)
 
-### In flight — uncommitted WIP (unpushed)
-- `workspace-remove-modal-error` @ `c884eb5` (`fix(settings)`: modal owns error state + propagates; Layer A + F6 e2e) — held for owner push/PR sign-off
+### In flight — nothing
+- `workspace-remove-modal-error` merged (PR #39, `e4acfb0`); docs-hygiene merged (PR #40, `c4c649d`). No uncommitted WIP.
 
-### Stale remote branches — held for owner (2026-12-23)
-- 12 merged/closed remote branches await deletion (`git push origin --delete ...`): `chore/dev-in-container-rework` (PR #21), `chore/dev-in-container-wip` (PR #7), `chore/guard-docker-allowlist` (PR #29, closed), `chore/local-model-defaults` (PR #3), `feat/agent-access-token` (PR #33), `feat/live-session-hybrid` (PR #30, closed), `fix/honest-lease-guards` (PR #34), `fix/install-md-stale-docs` (PR #16), `fix/lan-login-validation` (PR #19), `fix/prod-launcher-url` (PR #31), `livetail-blob` (PR #9), `session-note-2026-12-01` (PR #13). Nothing deleted yet; each deletion requires explicit owner confirmation.
+### Branch cleanup — done (2026-12-22)
+- 12 merged/closed remote branches + `docs-hygiene` + `workspace-remove-modal-error` deleted (local + remote, owner-authorized 2026-12-22): `chore/dev-in-container-rework` (PR #21), `chore/dev-in-container-wip` (PR #7), `chore/guard-docker-allowlist` (PR #29, closed), `chore/local-model-defaults` (PR #3), `feat/agent-access-token` (PR #33), `feat/live-session-hybrid` (PR #30, closed), `fix/honest-lease-guards` (PR #34), `fix/install-md-stale-docs` (PR #16), `fix/lan-login-validation` (PR #19), `fix/prod-launcher-url` (PR #31), `livetail-blob` (PR #9), `session-note-2026-12-01` (PR #13). Remaining local branches: `main` + WIP/untracked-worktree work (untouched).
 
 ### Shipped — `feat/external-session-livetail`
 **Source:** mcbarlowe/omp-deck #1 — merged 2026-11-30 (PR #9, `18dab0a`)
