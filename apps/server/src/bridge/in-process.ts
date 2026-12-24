@@ -123,7 +123,12 @@ export class InProcessAgentBridge implements AgentBridge {
 	}
 
 	async createSession(opts: CreateSessionOpts): Promise<SessionHandle> {
-		const sessionManager = SessionManager.create(opts.cwd);
+		// Honor the same OMP_DECK_SESSIONS_DIR override the list path uses, so an
+		// in-process session's JSONL lands in the hermetic sessions root (test/e2e)
+		// instead of the SDK's default under the real home dir.
+		const sessionsRoot = process.env.OMP_DECK_SESSIONS_DIR?.trim() || undefined;
+		const sessionDir = sessionsRoot ? sessionDirForCwd(opts.cwd, sessionsRoot) : undefined;
+		const sessionManager = SessionManager.create(opts.cwd, sessionDir);
 		const modelRegistry = await this.ensureModelRegistry();
 		const result = await createAgentSession({
 			cwd: opts.cwd,
