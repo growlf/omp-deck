@@ -20,17 +20,18 @@ import { logger } from "./log.ts";
 const log = logger("slash-commands");
 
 /**
- * `GET /api/slash-commands?cwd=<absolute path>` enumerates the slash commands
- * available to a session, merging the user-global directory with the
- * project-local override directory.
+ * `GET /api/slash-commands?cwd=<absolute path>&sessionId=<id>` enumerates the
+ * slash commands available to a session, merging five sources:
  *
- * Resolution order matches the omp SDK's own:
- *
+ * - **Deck scope**: deck-native commands (`/task`, `/task list`, …)
+ * - **SDK builtin scope**: SDK-registered builtins
+ * - **Extension scope**: live extension-registered commands for the session
  * - **User scope**: `~/.omp/agent/commands/*.md`
  * - **Project scope** (only when `cwd` is supplied): `<cwd>/.omp/agent/commands/*.md`
  *
- * A project-scope file with the same basename as a user-scope file shadows the
- * user one, so the UI can show a single "winning" entry per command name.
+ * Precedence and .md handling live in `mergeSlashCommands` — the picker must
+ * show the entry that dispatch would run (deck → extension → SDK builtins;
+ * .md files fall through to the plain prompt and never shadow an extension).
  *
  * Each file is parsed for `description:` / `argument-hint:` in its YAML
  * frontmatter; missing/malformed frontmatter is tolerated — the command still
@@ -45,32 +46,16 @@ export function buildSlashCommandsRouter(bridge: AgentBridge): Hono {
 		const sessionId = c.req.query("sessionId")?.trim();
 
 		const userDir = path.join(homedir(), ".omp", "agent", "commands");
-		// Map keyed by command name so project entries can shadow user entries.
-		const byName = new Map<string, SlashCommand>();
-
-		// Deck-native commands win on name. SDK builtins land next, then
-		// user-global, then project-local — most-specific wins on conflict.
-		for (const entry of deckSlashCommandEntries()) {
-			byName.set(entry.name, entry);
-		}
-		for (const entry of loadBuiltinSlashCommands()) {
-			if (!byName.has(entry.name)) byName.set(entry.name, entry);
-		}
 
 		// Extension-registered commands from the live session (the deck's own
 		// dispatch path forwards them via runner.runScoped — see ext-commands.ts).
+		let extensions: SlashCommand[] = [];
 		if (sessionId) {
 			const handle = bridge.getSession(sessionId);
-			if (handle) {
-				for (const entry of handle.listExtensionCommands()) {
-					byName.set(entry.name, entry);
-				}
-			}
+			if (handle) extensions = handle.listExtensionCommands();
 		}
 
-		for (const entry of readCommandDir(userDir, "user")) {
-			byName.set(entry.name, entry);
-		}
+		let projectCommands: SlashCommand[] = [];
 		if (cwd && path.isAbsolute(cwd)) {
 			const projectDir = path.join(cwd, ".omp", "agent", "commands");
 			// Skip when the cwd's `.omp/agent/commands/` resolves to the exact
@@ -79,20 +64,57 @@ export function buildSlashCommandsRouter(bridge: AgentBridge): Hono {
 			// points there). Without this, the project pass would relabel every
 			// user entry as "project" in the picker badge.
 			if (path.resolve(projectDir) !== path.resolve(userDir)) {
-				for (const entry of readCommandDir(projectDir, "project")) {
-					byName.set(entry.name, entry);
-				}
+				projectCommands = readCommandDir(projectDir, "project");
 			}
 		}
 
-		const commands = [...byName.values()].sort((a, b) =>
-			a.name.localeCompare(b.name),
-		);
+		const commands = mergeSlashCommands({
+			deck: deckSlashCommandEntries(),
+			builtins: loadBuiltinSlashCommands(),
+			extensions,
+			user: readCommandDir(userDir, "user"),
+			project: projectCommands,
+		});
 		const body: ListSlashCommandsResponse = { commands };
 		return c.json(body);
 	});
 
 	return app;
+}
+
+/**
+ * Pure merge of the five picker sources into one name-keyed list.
+ *
+ * Precedence (highest wins, per command name):
+ *   - deck + SDK builtin: deck wins (guards)
+ *   - extension: wins over builtin + .md; loses to deck + builtin (guards)
+ *   - user/project .md: never shadow an extension entry — those files are
+ *     picker-only and never dispatch (ws.ts dispatches deck → extension → SDK
+ *     builtins; a plain .md entry falls through to the plain prompt). Otherwise
+ *     .md shadows deck/builtin, project > user.
+ *
+ * The picker must therefore show the entry that would actually run.
+ */
+export function mergeSlashCommands(input: {
+	deck: SlashCommand[];
+	builtins: SlashCommand[];
+	extensions: SlashCommand[];
+	user: SlashCommand[];
+	project: SlashCommand[];
+}): SlashCommand[] {
+	const byName = new Map<string, SlashCommand>();
+	for (const entry of input.deck) byName.set(entry.name, entry);
+	for (const entry of input.builtins) if (!byName.has(entry.name)) byName.set(entry.name, entry);
+	for (const entry of input.extensions) if (!byName.has(entry.name)) byName.set(entry.name, entry);
+	for (const entry of input.user) {
+		if (byName.get(entry.name)?.scope === "extension") continue;
+		byName.set(entry.name, entry);
+	}
+	for (const entry of input.project) {
+		if (byName.get(entry.name)?.scope === "extension") continue;
+		byName.set(entry.name, entry);
+	}
+	return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────

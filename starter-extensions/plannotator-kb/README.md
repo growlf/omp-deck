@@ -20,8 +20,27 @@ decision, write the feedback into the capture dir as a new capture article.
 ## Usage
 
 ```
-/kb-review <path>
+/kb-search <query> [limit]   # search the KB (stem/title/tag/body), show results in chat
+/kb-list [subpath]           # list a KB directory (root by default)
+/kb-review <path>            # open a KB article in Plannotator for annotation
 ```
+
+`/kb-search` and `/kb-list` call the deck's own REST API
+(`GET /api/kb/search?q=…&limit=…` and `GET /api/kb/tree?path=…`) — omp-deck's
+`KbService` remains the single source of truth for the KB index; this
+extension adds a chat surface on top.
+
+Environment:
+
+- `OMP_DECK_API_BASE` — deck API base (default `http://127.0.0.1:8788/api`; override with `OMP_DECK_PORT` if the deck runs elsewhere)
+- `OMP_DECK_AGENT_TOKEN` — internal agent token sent as `X-Agent-Internal-Auth`
+  (auto-set by the deck when auth is enabled; a no-op when the gate is off)
+- `OMP_DECK_PORT` — loopback port used in the default API base (default `8788`)
+
+Results are sent as `display: true` custom messages (`customType: "kb-search"` /
+`"kb-list"`) so the TUI renders them inline.
+
+### `/kb-review`
 
 `<path>` is resolved against `$OMP_DECK_KB_ROOT` (default `~/kb`, resolved
 with trim+resolve) and must be a `.md` file inside the root. The path is
@@ -43,6 +62,7 @@ decision in the browser review, the feedback is written to the capture dir
 - `OMP_DECK_KB_ROOT` — KB root (default `~/kb`)
 - `OMP_KB_CAPTURE_DIR` — capture dir (default `<kb>/captures/`). Must stay
   inside the KB root.
+- `OMP_DECK_API_BASE` / `OMP_DECK_PORT` / `OMP_DECK_AGENT_TOKEN` — see Usage above.
 
 ## Design notes
 
