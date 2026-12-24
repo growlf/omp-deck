@@ -32,5 +32,8 @@ test.describe("F4", () => {
 
   // The list shows the new item title (the reader pane shows it too).
   await expect(page.getByText(title).first()).toBeVisible({ timeout: 15_000 });
+
+  // The reader pane opened for the new item — the promote action is visible.
+  await expect(page.getByRole("button", { name: "Promote to task" }).first()).toBeVisible({ timeout: 15_000 });
   });
 });

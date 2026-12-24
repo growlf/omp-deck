@@ -55,7 +55,6 @@ export default defineConfig({
       OMP_DECK_DB_PATH: path.join(TMP_DIR, "deck.db"),
       OMP_DECK_DATA_DIR: TMP_DIR,
       OMP_DECK_SESSIONS_DIR: path.join(TMP_DIR, "sessions"),
-      OMP_DECK_DEFAULT_CWD: TMP_DIR,
       OMP_DECK_AUTH_PASSWORD: AUTH_PASSWORD,
     },
   },

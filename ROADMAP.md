@@ -65,18 +65,20 @@ the repo (`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked
 
 ---
 
-## Current State (as of 2026-12-21)
+## Current State (as of 2026-12-23)
 
-- **Version:** 0.6.1 (from Shreyans13 fork) — direct-install conversion SHIPPED on `deck-server` (6 commits, 58 files, +5465/−590, working tree clean, PR #32 OPEN, not merged)
+- **Version:** 0.6.1 (from Shreyans13 fork) — direct-install conversion + two-way bridge prerequisites + watch-mode UX + session-disposed broadcast + plan-flows + starter-skills refresh — all merged to `main` (see below)
 - **Base:** `mcbarlowe/omp-deck@ea2a34f` + Shreyans13's v0.6.0/v0.6.1 changes
 - **Running on:** direct install — Bun server + SPA on 127.0.0.1:8788 (no Vite), state in `~/.omp-deck/`; server live on https://192.168.42.104:8788 (gate ON)
-- **Dev stack:** direct host-side `bun run dev` (server + Vite on 5173, same agent home — nothing isolated) — the optional dev-in-container variant (`docker-compose.dev.yml`, 8789/5174) remains
+- **Dev stack:** direct host-side `bun run dev` (server + Vite on 5173, same agent home — nothing isolated) — the optional dev-in-container variant remains
 - **Live verification 2026-12-19:** direct install executed; data moved to `~/.omp-deck/`, backup at `~/prod-data-backup-2026-12-19/` (see `docs/plans/deck-server-direct-install.md` + `-runbook.md`)
 - **Two-way TUI ↔ GUI bridge:** design accepted 2026-12-19 — see `docs/plans/two-way-tui-gui-bridge.md` (not yet shipped)
-- **Working on:** KB & Memory work — `main` = `19a497a` (4 commits ahead of `origin/main`, unpushed): memory manager (`62ced8e`), lint + promote (`2632504`), roadmap docs + AGENTS.md (`5015028`), roadmap visibility (`19a497a`). `.wt/livetail-blob` purpose DONE (PR #9 merged 2026-11-30, `18dab0a`); worktree is stale. `.wt/livetail-fixes` @ `f66e585` (WIP, unmerged); `.wt/memory-promote-fix` @ `4304d2d` (WIP, unmerged); `.wt/guard-ff-allowlist` merged (PR #20).
+- **Merged to main (2026-12-22/23):** PR #32 deck-server conversion (`4d07a8f`, squash) · PR #33 (`accd679`) · PR #34 honest-lease-guards (`681cdcd`) · PR #35 watch-mode UX re-land (`c6ea7ba`) · PR #36 session-disposed broadcast (`eb436bb`) · PR #37 plan-flows (`d35f181`) · PR #38 starter-skills refresh (`b4a71af`) · PR #39 workspace-remove fix (`e4acfb0`) · PR #40 docs-hygiene + GUI coverage (`c4c649d`) · PR #41 starter-extensions plannotator-kb (`30ccf41`). PRs #29/#30 closed unmerged.
+- **Open item:** issue #24 — windows-latest CI roadmap-service test (path.resolve normalization vs verbatim env-var assertion; test-only fix — owner's call)
+- **In flight:** nothing — `workspace-remove-modal-error` merged via PR #39 (`e4acfb0`); docs-hygiene merged via PR #40 (`c4c649d`). `plan-flows` and `skills-direct-install` branches deleted (local + remote).
 - **Skills:** 115 native skills loaded, no API key required
 - **Git remotes:** `origin` (this fork), `upstream` (Shreyans13/omp-deck)
-- **Sync state (2026-12-10):** `main` is 4 ahead / 1 behind `origin/main` (`0c0ca2d`, PR #22 guard-hook redirect fix + CI caps) — diverged; `upstream/main` is fully contained in `origin/main`. Strict-mode main checkout allows refs-only fetch + fast-forward sync only — a non-fast-forward merge or rebase needs owner approval. `main` is not pushed yet.
+- **Sync state (2026-12-23):** `main` == `origin/main` (`30ccf41`) — clean, pushed; no open PRs. All 12 stale remote branches + `docs-hygiene` + `workspace-remove-modal-error` deleted (local + remote, 2026-12-22, owner-authorized). Main checkout allows refs-only fetch + fast-forward sync — no rebase/merge without owner approval.
 
 ---
 
@@ -94,15 +96,15 @@ the repo (`~/.omp/agent/hooks/pre/rag.js`, user-level) and is not commit-tracked
 
 **KB & Memory work** — DONE (2026-12-10). `/api/kb/lint`, git versioning of ~/kb (baseline `116ca37`), thought→article promote, deck-managed memory store (`/memory/*`), agent-side RAG hook (user-level `~/.omp/agent/hooks/pre/rag.js`), and `/roadmap` cockpit route. Committed: memory manager (`62ced8e`), lint + promote (`2632504`), roadmap visibility (`19a497a`), docs + AGENTS.md (`5015028`).
 
-**In flight (2 worktrees, unmerged, unpushed):**
-- `.wt/livetail-fixes` @ `f66e585` — settings workspace-modal fixes (`joinPosixPath` + workspace-modal fixes, recovered WIP)
-- `.wt/memory-promote-fix` @ `4304d2d` — `fix(memory)`: refuse KB destinations that escape the KB root (not yet in this roadmap)
+**In flight (uncommitted, unpushed):** nothing. `workspace-remove-modal-error` merged (PR #39, `e4acfb0`).
 
-**Decision points:** (1) push the 4 unpushed KB/Memory commits (owner call — no push authorized); (2) integrate `origin/main` (`0c0ca2d`, PR #22) — strict-mode main checkout allows fast-forward sync only, and `main` is diverged, so a rebase/merge needs owner approval; (3) decide on the 2 in-flight worktrees (merge / hold / park); (4) session-type indicator for non-resumed sessions (deferred — no honest derivation); (5) provider-auth verification.
+**Decision points:** (1) session-type indicator for non-resumed sessions (deferred — no honest derivation); (2) provider-auth verification; (3) issue #24 — windows-latest CI roadmap-service test (test-only fix); (4) two-way TUI ↔ GUI bridge — accepted design, not shipped (token-auth gate pending owner authorization).
 
 **Merge status (2026-11-30):** PR #9 (workspace UI) — MERGED (`18dab0a`, squash). PR #7 (dev-in-container hardening) — MERGED (`6799df8`). PR #8 (worktree picker + primary-checkout guard) — MERGED (`f0e0ac5`). PR #20 (guard fetch+merge allowlist) — MERGED (`ba596b6`). PR #21 (env-configurable dev dirs + launcher) — MERGED (`30ff995`). PR #22 (guard redirect-token fix) — MERGED (`0c0ca2d`). PR #19 (optional shared-password gate) — MERGED (`e294098`, closes #6).
 
-Followed by: item 1.4+ (whatever the human picks after KB & Memory work).
+**Merge status (2026-12-22/23):** PR #32 (deck-server conversion) — MERGED (`4d07a8f`, squash). PR #33 — MERGED (`accd679`). PR #34 (honest-lease-guards) — MERGED (`681cdcd`). PR #35 (watch-mode UX re-land) — MERGED (`c6ea7ba`). PR #36 (session-disposed broadcast) — MERGED (`eb436bb`). PR #37 (plan-flows) — MERGED (`d35f181`). PR #38 (starter-skills refresh) — MERGED (`b4a71af`). PRs #29 (guard-docker-allowlist) and #30 (live-session-hybrid) — closed unmerged. Issue #24 — open.
+
+Followed by: item 1.4+ (whatever the human picks).
 
 —
 
@@ -129,7 +131,7 @@ No open issues. Their work focused on bug fixes:
 - Optimistic message display
 - Draft auto-save
 
-### Open Forge Items (2026-12-10 reconcile — checked via `gh`, none open)
+### Open Forge Items (2026-12-23 reconcile — checked via `gh`)
 - **#6** — CLOSED (2026-11-30): "LAN login validation for LAN-reachable omp-deck" — landed via PR #19 (`e294098`, optional shared-password gate). No roadmap row needed.
 - **PR #3** — MERGED (2026-11-30, `fb5dd78`): "chore: local model defaults via OpenAI-compatible gateway" — `chore/local-model-defaults` → `main`, 4 files +14/−6, pins defaults to `llama.cpp/inkling-2-mini`, consistent with repo agent files.
 - **PR #8** — MERGED (2026-11-30): "worktree picker + primary-checkout guard" — `35f57b1` → `f0e0ac5`, 1 commit, +330/−11.
@@ -137,15 +139,18 @@ No open issues. Their work focused on bug fixes:
 - **PR #21** — MERGED (2026-11-30, `30ff995`): "feat(dev): env-configurable dev dirs + unified launcher, prod loopback default + auth gate".
 - **PR #22** — MERGED (2026-12-09, `0c0ca2d`): "fix(guard): tolerate output-redirect tokens in flag-sensitive allowlist rules" + CI caps (25-min timeout, macOS retry, bash shell for test step).
 - **PR #19** — MERGED (2026-11-30, `e294098`): "feat(auth): optional shared-password gate at the HTTP edge".
-- No open PRs (`gh pr list` → `[]`); no open issues (`gh issue list` → `[]`).
+- **Issue #24** (open): windows-latest CI — roadmap-service test path.resolve vs verbatim env-var assertion (test-only fix, owner's call).
+- No open PRs (`gh pr list` → `[]`); issue #24 open.
 
 ---
 
-## Planned Work (reconciled 2026-12-10)
+## Planned Work (reconciled 2026-12-23)
 
-### In flight — uncommitted WIP worktrees
-- `.wt/livetail-fixes` @ `f66e585` (`chore/livetail-fixes`, unpushed) — settings workspace-modal fixes: `joinPosixPath` propagation + workspace-modal fixes
-- `.wt/memory-promote-fix` @ `4304d2d` (`fix/memory-promote-fix`, unpushed) — `fix(memory)`: refuse KB destinations that escape the KB root
+### In flight — nothing
+- `workspace-remove-modal-error` merged (PR #39, `e4acfb0`); docs-hygiene merged (PR #40, `c4c649d`). No uncommitted WIP.
+
+### Branch cleanup — done (2026-12-22)
+- 12 merged/closed remote branches + `docs-hygiene` + `workspace-remove-modal-error` deleted (local + remote, owner-authorized 2026-12-22): `chore/dev-in-container-rework` (PR #21), `chore/dev-in-container-wip` (PR #7), `chore/guard-docker-allowlist` (PR #29, closed), `chore/local-model-defaults` (PR #3), `feat/agent-access-token` (PR #33), `feat/live-session-hybrid` (PR #30, closed), `fix/honest-lease-guards` (PR #34), `fix/install-md-stale-docs` (PR #16), `fix/lan-login-validation` (PR #19), `fix/prod-launcher-url` (PR #31), `livetail-blob` (PR #9), `session-note-2026-12-01` (PR #13). Remaining local branches: `main` + WIP/untracked-worktree work (untouched).
 
 ### Shipped — `feat/external-session-livetail`
 **Source:** mcbarlowe/omp-deck #1 — merged 2026-11-30 (PR #9, `18dab0a`)
