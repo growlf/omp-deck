@@ -42,7 +42,7 @@ export function captureDir(): string {
   if (fromEnv && fromEnv.trim().length > 0) {
     const resolved = resolve(fromEnv.trim());
     const root = kbRoot();
-    if (resolved !== root && !resolved.startsWith(root + "/")) {
+    if (resolved !== root && !resolved.startsWith(root + sep)) {
       throw new Error(`OMP_KB_CAPTURE_DIR is outside the KB root: ${resolved} (root: ${root})`);
     }
     return resolved;
@@ -53,7 +53,7 @@ export function captureDir(): string {
 
 /** Absolute-path containment check: resolved is inside the root (or is the root). */
 export function isWithinRoot(resolved: string, root: string): boolean {
-  return resolved === root || resolved.startsWith(root + "/");
+  return resolved === root || resolved.startsWith(root + sep);
 }
 
 export function isKbFile(p: string): boolean {

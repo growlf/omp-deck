@@ -63,7 +63,9 @@ export function buildSlashCommandsRouter(bridge: AgentBridge): Hono {
 			const handle = bridge.getSession(sessionId);
 			if (handle) {
 				for (const entry of handle.listExtensionCommands()) {
-					byName.set(entry.name, entry);
+					// Deck-native and SDK builtins win on name (dispatch order in ws.ts is
+					// deck → extension → sdk); user/project .md files also shadow extensions.
+					if (!byName.has(entry.name)) byName.set(entry.name, entry);
 				}
 			}
 		}
