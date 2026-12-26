@@ -113,6 +113,8 @@ apps/web/ssl/
 .pi/
 PLAN.md
 SESSION-LOG.md
+# Agent-local advisor roster — personal, machine-local config; never committed
+WATCHDOG.yml
 
 # Playwright E2E scratch (global-setup output, storageState, temp DB)
 e2e/.tmp/
